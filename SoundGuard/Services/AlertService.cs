@@ -73,6 +73,9 @@ public sealed class AlertService : IDisposable
             _window.SetLoudSeconds(_loudSeconds);
         }
         catch { }
+
+        // Short beep runs asynchronously on a worker thread; alert timing is not touched.
+        AlertBeep.Play();
     }
 
     public void Close()
