@@ -1,0 +1,212 @@
+<UserControl x:Class="SoundGuard.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource AppFont}"
+             Foreground="{StaticResource TextBrush}">
+    <StackPanel>
+        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="Settings"/>
+        <TextBlock Text="Loopback audio is never recorded or stored. Settings apply immediately."
+                   Foreground="{StaticResource MuteBrush}" Margin="0,0,0,10"/>
+
+        <Border Style="{StaticResource PanelStyle}" Padding="18,6">
+            <StackPanel>
+
+                <!-- Microphone -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Microphone" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                        <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                            <ComboBox Style="{StaticResource DarkComboBoxStyle}" Width="330" MaxDropDownHeight="260"
+                                      ItemsSource="{Binding DeviceOptions}" SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"/>
+                            <TextBlock Text="Bluetooth microphones can lower playback quality while monitoring."
+                                       Foreground="{StaticResource MuteBrush}" FontSize="12" TextWrapping="Wrap" MaxWidth="330"
+                                       HorizontalAlignment="Right" TextAlignment="Right" Margin="0,6,0,0"
+                                       Visibility="{Binding BluetoothHintVisibility}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Input sensitivity -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Input sensitivity" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <TextBlock Text="{Binding InputGainText}" Width="64" TextAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{StaticResource MuteBrush}" Typography.NumeralAlignment="Tabular"/>
+                            <Slider Style="{StaticResource DarkSliderStyle}" Minimum="-20" Maximum="20" SmallChange="1" LargeChange="5"
+                                    Value="{Binding InputGainDb, Mode=TwoWay}" Margin="10,0,0,0"
+                                    AutomationProperties.Name="Input sensitivity in decibels"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Auto threshold -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Set limit from my average" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="1" Style="{StaticResource DarkCheckBoxStyle}"
+                                  IsChecked="{Binding UseAutoThreshold, Mode=TwoWay}"
+                                  AutomationProperties.Name="Set limit from my average"/>
+                    </Grid>
+                </Border>
+
+                <!-- Margin above average -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Margin above average" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <TextBlock Text="{Binding MarginText}" Width="64" TextAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{StaticResource MuteBrush}" Typography.NumeralAlignment="Tabular"/>
+                            <Slider Style="{StaticResource DarkSliderStyle}" Minimum="5" Maximum="30" SmallChange="1" LargeChange="5"
+                                    Value="{Binding AutoMarginDb, Mode=TwoWay}" IsEnabled="{Binding IsAutoMarginEnabled}" Margin="10,0,0,0"
+                                    AutomationProperties.Name="Margin above average in decibels"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Manual limit -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Manual limit" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <TextBlock Text="{Binding ManualLimitText}" Width="64" TextAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{StaticResource MuteBrush}" Typography.NumeralAlignment="Tabular"/>
+                            <Slider Style="{StaticResource DarkSliderStyle}" Minimum="40" Maximum="100" SmallChange="1" LargeChange="5"
+                                    Value="{Binding ManualLimitDisplay, Mode=TwoWay}" IsEnabled="{Binding IsManualThresholdEnabled}" Margin="10,0,0,0"
+                                    AutomationProperties.Name="Manual limit in decibels"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Sustained -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Alert after loud audio for" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" Style="{StaticResource DarkComboBoxStyle}" Width="170"
+                                  SelectedIndex="{Binding SustainedIndex, Mode=TwoWay}">
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="0.5 seconds"/>
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="1 second"/>
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="2 seconds"/>
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="3 seconds"/>
+                        </ComboBox>
+                    </Grid>
+                </Border>
+
+                <!-- Show notifications -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Show notifications" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="1" Style="{StaticResource DarkCheckBoxStyle}"
+                                  IsChecked="{Binding ShowNotifications, Mode=TwoWay}"
+                                  AutomationProperties.Name="Show notifications"/>
+                    </Grid>
+                </Border>
+
+                <!-- Alert duration -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Alert duration" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" Style="{StaticResource DarkComboBoxStyle}" Width="170"
+                                  SelectedIndex="{Binding AlertDurationIndex, Mode=TwoWay}">
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="3 seconds"/>
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="5 seconds"/>
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="8 seconds"/>
+                        </ComboBox>
+                    </Grid>
+                </Border>
+
+                <!-- Alert cooldown -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Alert cooldown" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" Style="{StaticResource DarkComboBoxStyle}" Width="170"
+                                  SelectedIndex="{Binding CooldownIndex, Mode=TwoWay}">
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="10 seconds"/>
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="30 seconds"/>
+                            <ComboBoxItem Style="{StaticResource DarkComboBoxItemStyle}" Content="2 minutes"/>
+                        </ComboBox>
+                    </Grid>
+                </Border>
+
+                <!-- Launch at startup -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Launch on Windows startup" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="1" Style="{StaticResource DarkCheckBoxStyle}"
+                                  IsChecked="{Binding LaunchAtStartup, Mode=TwoWay}"
+                                  AutomationProperties.Name="Launch on Windows startup"/>
+                    </Grid>
+                </Border>
+
+                <!-- Start monitoring automatically -->
+                <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Start monitoring automatically" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="1" Style="{StaticResource DarkCheckBoxStyle}"
+                                  IsChecked="{Binding StartMonitoringAutomatically, Mode=TwoWay}"
+                                  AutomationProperties.Name="Start monitoring automatically"/>
+                    </Grid>
+                </Border>
+
+                <!-- Minimize to tray -->
+                <Border Padding="0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Minimize to system tray" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="1" Style="{StaticResource DarkCheckBoxStyle}"
+                                  IsChecked="{Binding MinimizeToTray, Mode=TwoWay}"
+                                  AutomationProperties.Name="Minimize to system tray"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

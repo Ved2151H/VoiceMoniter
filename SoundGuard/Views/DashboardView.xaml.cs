@@ -1,0 +1,133 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using SoundGuard.ViewModels;
+
+namespace SoundGuard.Views;
+
+public partial class DashboardView : UserControl
+{
+    private MainViewModel? _vm;
+    private DateTime _lastChartRefresh = DateTime.MinValue;
+    private Brush? _ringBrush;
+    private bool _loud;
+
+    public DashboardView()
+    {
+        InitializeComponent();
+        Loaded += (_, _) => Attach();
+        Unloaded += (_, _) => Detach();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) RefreshChart(force: true);
+        };
+    }
+
+    private void Attach()
+    {
+        var vm = DataContext as MainViewModel;
+        if (ReferenceEquals(vm, _vm))
+        {
+            RefreshChart(force: true);
+            return;
+        }
+
+        Detach();
+        _vm = vm;
+        if (_vm == null) return;
+
+        _vm.Updated += OnVmUpdated;
+        _vm.PropertyChanged += OnVmPropertyChanged;
+        BindRangeFromViewModel();
+        ApplyRing();
+        RefreshChart(force: true);
+    }
+
+    private void Detach()
+    {
+        if (_vm == null) return;
+        _vm.Updated -= OnVmUpdated;
+        _vm.PropertyChanged -= OnVmPropertyChanged;
+        _vm = null;
+    }
+
+    private void OnVmUpdated()
+    {
+        ApplyRing();
+        if (!IsVisible) return;
+        if ((DateTime.UtcNow - _lastChartRefresh).TotalMilliseconds < 950) return;
+        RefreshChart(force: false);
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.ChartRange)) BindRangeFromViewModel();
+    }
+
+    private void BindRangeFromViewModel()
+    {
+        if (_vm == null) return;
+        RadioButton target = _vm.ChartRange switch
+        {
+            6 => Range6,
+            24 => Range24,
+            _ => Range1,
+        };
+        if (target.IsChecked != true) target.IsChecked = true;
+    }
+
+    private void Range_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _vm == null) return;
+        if (sender is not RadioButton rb || rb.IsChecked != true) return;
+        int hours = rb == Range6 ? 6 : rb == Range24 ? 24 : 1;
+        if (_vm.ChartRange != hours) _vm.ChartRange = hours;
+        RefreshChart(force: true);
+    }
+
+    private void Ring_Click(object sender, RoutedEventArgs e)
+    {
+        _vm?.ToggleMonitoring();
+    }
+
+    private void Preview_Click(object sender, RoutedEventArgs e)
+    {
+        _vm?.PreviewAlert();
+    }
+
+    private void RefreshChart(bool force)
+    {
+        if (_vm == null) return;
+        if (!force && (!IsVisible || !IsLoaded)) return;
+        _lastChartRefresh = DateTime.UtcNow;
+        Chart.SetData(_vm.GetChartPoints(), _vm.GetSnapshot().ThresholdDbfs, _vm.ChartRange);
+    }
+
+    private void ApplyRing()
+    {
+        if (_vm == null) return;
+        bool loud = _vm.IsLoud;
+        if (loud == _loud && _ringBrush != null) return;
+        _loud = loud;
+
+        RingButton.ApplyTemplate();
+        if (RingButton.Template.FindName("Ring", RingButton) is not Border ring) return;
+
+        Brush brush = loud
+            ? (Brush)FindResource("RedBrush")
+            : (Brush)FindResource("AccentBrush");
+        if (ReferenceEquals(_ringBrush, brush)) return;
+        _ringBrush = brush;
+
+        ring.BorderBrush = brush;
+        ring.Effect = new DropShadowEffect
+        {
+            Color = loud ? Color.FromRgb(0xFF, 0x77, 0x7C) : Color.FromRgb(0x7F, 0x8C, 0xFF),
+            BlurRadius = loud ? 26 : 22,
+            ShadowDepth = 0,
+            Opacity = loud ? 0.45 : 0.33,
+        };
+    }
+}

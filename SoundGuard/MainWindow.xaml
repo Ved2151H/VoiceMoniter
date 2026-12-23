@@ -1,0 +1,113 @@
+<Window x:Class="SoundGuard.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:SoundGuard.Views"
+        Title="SoundGuard"
+        Width="1080" Height="680" MinWidth="880" MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanResize"
+        Icon="/Assets/Icons/soundguard.ico"
+        FontFamily="{StaticResource AppFont}"
+        Foreground="{StaticResource TextBrush}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <Border x:Name="Shell" Margin="10" CornerRadius="18" BorderThickness="1" BorderBrush="#14FFFFFF" Background="{StaticResource WindowBrush}"
+            RenderTransformOrigin="0.5,0.5">
+        <Border.RenderTransform>
+            <TransformGroup>
+                <TranslateTransform x:Name="ShellSlide" X="0" Y="0"/>
+                <ScaleTransform x:Name="ShellScale" ScaleX="1" ScaleY="1"/>
+            </TransformGroup>
+        </Border.RenderTransform>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="48"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Title bar -->
+            <Grid x:Name="TitleBar" Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
+                    <Viewbox Width="20" Height="20" VerticalAlignment="Center">
+                        <Canvas Width="24" Height="24">
+                            <Path Data="M12,3 A3,3 0 0 1 15,6 L15,12 A3,3 0 0 1 9,12 L9,6 A3,3 0 0 1 12,3 Z" Fill="{StaticResource AccentBrush}"/>
+                            <Path Data="M5,11 A7,7 0 0 0 19,11 M12,18 L12,21 M8,21 L16,21"
+                                  Stroke="{StaticResource AccentBrush}" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="SoundGuard" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </StackPanel>
+
+                <Border Grid.Column="2" x:Name="StatusPill" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource LineBrush}"
+                        BorderThickness="1" CornerRadius="14" Padding="11,5" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{StaticResource MuteBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding StatusText}" FontSize="12.5" Foreground="{StaticResource TextBrush}" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Button Style="{StaticResource WindowButtonStyle}" Click="Minimize_Click" ToolTip="Minimize"
+                            AutomationProperties.Name="Minimize" Content="&#x2013;"/>
+                    <Button x:Name="MaxButton" Style="{StaticResource WindowButtonStyle}" Click="Maximize_Click" ToolTip="Maximize"
+                            AutomationProperties.Name="Maximize" Content="&#x25A1;" Margin="2,0"/>
+                    <Button Style="{StaticResource CloseButtonStyle}" Click="Close_Click" ToolTip="Close"
+                            AutomationProperties.Name="Close" Content="&#x2715;"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Content -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="190"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
+                    <StackPanel Margin="0,14,0,0">
+                        <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="0" IsChecked="True" Checked="Nav_Checked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#x25C9;" FontSize="16" Width="26" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Dashboard" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="1" Checked="Nav_Checked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#x25A4;" FontSize="16" Width="26" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="History" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="2" Checked="Nav_Checked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#x2699;" FontSize="16" Width="26" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="Settings" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="3" Checked="Nav_Checked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#x24D8;" FontSize="16" Width="26" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="About" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+                </Border>
+
+                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+                    <Grid Margin="24,10,16,14">
+                        <views:DashboardView x:Name="DashView"/>
+                        <views:HistoryView x:Name="HistView" Visibility="Collapsed"/>
+                        <views:SettingsView x:Name="SetView" Visibility="Collapsed"/>
+                        <views:AboutView x:Name="AboutViewCtl" Visibility="Collapsed"/>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,342 @@
+using System.Globalization;
+using System.IO;
+using Microsoft.Data.Sqlite;
+using SoundGuard.Models;
+
+namespace SoundGuard.Data;
+
+/// <summary>
+/// SQLite storage for daily statistics, alert history and one-minute volume buckets.
+/// One connection, guarded by a lock. Writes are batched by HistoryService (never per sample).
+/// </summary>
+public sealed class DatabaseService : IDisposable
+{
+    private readonly object _sync = new();
+    private SqliteConnection? _connection;
+    private bool _disposed;
+
+    public string DatabasePath { get; }
+
+    public DatabaseService(string folder)
+    {
+        DatabasePath = Path.Combine(folder, "soundguard.db");
+    }
+
+    public void Initialize()
+    {
+        lock (_sync)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
+            _connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = DatabasePath,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+            }.ToString());
+            _connection.Open();
+
+            Exec("PRAGMA journal_mode=WAL;");
+            Exec("PRAGMA synchronous=NORMAL;");
+
+            Exec("""
+                CREATE TABLE IF NOT EXISTS daily_stats (
+                    day                  TEXT PRIMARY KEY,
+                    monitored_seconds    REAL NOT NULL DEFAULT 0,
+                    above_limit_seconds  REAL NOT NULL DEFAULT 0,
+                    avg_power            REAL NOT NULL DEFAULT 0,
+                    avg_dbfs             REAL NOT NULL DEFAULT -100,
+                    max_dbfs             REAL NOT NULL DEFAULT -100,
+                    min_dbfs             REAL NOT NULL DEFAULT 0,
+                    alert_count          INTEGER NOT NULL DEFAULT 0,
+                    updated_utc          TEXT NOT NULL
+                );
+                """);
+
+            Exec("""
+                CREATE TABLE IF NOT EXISTS alerts (
+                    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp_utc    TEXT NOT NULL,
+                    day              TEXT NOT NULL,
+                    level_dbfs       REAL NOT NULL,
+                    threshold_dbfs   REAL NOT NULL,
+                    mode             TEXT NOT NULL,
+                    above_seconds    REAL NOT NULL
+                );
+                """);
+            Exec("CREATE INDEX IF NOT EXISTS idx_alerts_day ON alerts(day, id DESC);");
+
+            Exec("""
+                CREATE TABLE IF NOT EXISTS volume_buckets (
+                    bucket_start_utc TEXT PRIMARY KEY,
+                    avg_power        REAL NOT NULL,
+                    avg_dbfs         REAL NOT NULL,
+                    sample_seconds   REAL NOT NULL
+                );
+                """);
+        }
+    }
+
+    private void Exec(string sql)
+    {
+        using SqliteCommand cmd = _connection!.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Write one aggregated batch. Runs on a background thread.</summary>
+    public void FlushBatch(DailySummary? daily, IReadOnlyList<MinuteBucket> minutes, IReadOnlyList<AlertRecord> alerts, DateTime utcNow)
+    {
+        lock (_sync)
+        {
+            if (_disposed || _connection == null) return;
+            try
+            {
+                using SqliteTransaction tx = _connection.BeginTransaction();
+
+                if (daily != null)
+                {
+                    using SqliteCommand cmd = _connection.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = """
+                        INSERT INTO daily_stats (day, monitored_seconds, above_limit_seconds, avg_power, avg_dbfs, max_dbfs, min_dbfs, alert_count, updated_utc)
+                        VALUES ($day, $mon, $above, $pwr, $avg, $max, $min, $alerts, $upd)
+                        ON CONFLICT(day) DO UPDATE SET
+                            monitored_seconds = excluded.monitored_seconds,
+                            above_limit_seconds = excluded.above_limit_seconds,
+                            avg_power = excluded.avg_power,
+                            avg_dbfs = excluded.avg_dbfs,
+                            max_dbfs = excluded.max_dbfs,
+                            min_dbfs = excluded.min_dbfs,
+                            alert_count = excluded.alert_count,
+                            updated_utc = excluded.updated_utc;
+                        """;
+                    cmd.Parameters.AddWithValue("$day", daily.Day);
+                    cmd.Parameters.AddWithValue("$mon", daily.MonitoredSeconds);
+                    cmd.Parameters.AddWithValue("$above", daily.AboveLimitSeconds);
+                    cmd.Parameters.AddWithValue("$pwr", daily.AvgPower);
+                    cmd.Parameters.AddWithValue("$avg", daily.AvgDbfs);
+                    cmd.Parameters.AddWithValue("$max", daily.MaxDbfs);
+                    cmd.Parameters.AddWithValue("$min", daily.MinDbfs);
+                    cmd.Parameters.AddWithValue("$alerts", daily.AlertCount);
+                    cmd.Parameters.AddWithValue("$upd", daily.UpdatedUtc);
+                    cmd.ExecuteNonQuery();
+                }
+
+                if (minutes.Count > 0)
+                {
+                    using SqliteCommand cmd = _connection.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = """
+                        INSERT INTO volume_buckets (bucket_start_utc, avg_power, avg_dbfs, sample_seconds)
+                        VALUES ($start, $pwr, $db, $sec)
+                        ON CONFLICT(bucket_start_utc) DO UPDATE SET
+                            avg_power = excluded.avg_power,
+                            avg_dbfs = excluded.avg_dbfs,
+                            sample_seconds = excluded.sample_seconds;
+                        """;
+                    var pStart = cmd.Parameters.Add("$start", SqliteType.Text);
+                    var pPwr = cmd.Parameters.Add("$pwr", SqliteType.Real);
+                    var pDb = cmd.Parameters.Add("$db", SqliteType.Real);
+                    var pSec = cmd.Parameters.Add("$sec", SqliteType.Real);
+                    foreach (MinuteBucket m in minutes)
+                    {
+                        pStart.Value = m.StartLocal.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+                        pPwr.Value = m.Power;
+                        pDb.Value = Audio.VolumeAnalyzer.PowerToDbfs(m.Power);
+                        pSec.Value = m.Seconds;
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+
+                if (alerts.Count > 0)
+                {
+                    using SqliteCommand cmd = _connection.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = """
+                        INSERT INTO alerts (timestamp_utc, day, level_dbfs, threshold_dbfs, mode, above_seconds)
+                        VALUES ($ts, $day, $level, $thr, $mode, $above);
+                        """;
+                    var pTs = cmd.Parameters.Add("$ts", SqliteType.Text);
+                    var pDay = cmd.Parameters.Add("$day", SqliteType.Text);
+                    var pLevel = cmd.Parameters.Add("$level", SqliteType.Real);
+                    var pThr = cmd.Parameters.Add("$thr", SqliteType.Real);
+                    var pMode = cmd.Parameters.Add("$mode", SqliteType.Text);
+                    var pAbove = cmd.Parameters.Add("$above", SqliteType.Real);
+                    foreach (AlertRecord a in alerts)
+                    {
+                        pTs.Value = a.TimestampUtcIso;
+                        pDay.Value = a.Day;
+                        pLevel.Value = a.LevelDbfs;
+                        pThr.Value = a.ThresholdDbfs;
+                        pMode.Value = a.Mode;
+                        pAbove.Value = a.AboveSeconds;
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+
+                // Prune: keep 48 h of minute buckets, 365 days of daily rows.
+                using (SqliteCommand prune = _connection.CreateCommand())
+                {
+                    prune.Transaction = tx;
+                    prune.CommandText = "DELETE FROM volume_buckets WHERE bucket_start_utc < $cutoff; DELETE FROM daily_stats WHERE day < $dayCutoff;";
+                    prune.Parameters.AddWithValue("$cutoff", utcNow.AddHours(-48).ToString("O", CultureInfo.InvariantCulture));
+                    prune.Parameters.AddWithValue("$dayCutoff", utcNow.ToLocalTime().Date.AddDays(-365).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    prune.ExecuteNonQuery();
+                }
+
+                tx.Commit();
+            }
+            catch
+            {
+                // Do not crash the app on a storage problem. The next flush retries.
+            }
+        }
+    }
+
+    public List<DailySummary> LoadDailySummaries(int days)
+    {
+        var list = new List<DailySummary>();
+        lock (_sync)
+        {
+            if (_disposed || _connection == null) return list;
+            try
+            {
+                using SqliteCommand cmd = _connection.CreateCommand();
+                cmd.CommandText = """
+                    SELECT day, monitored_seconds, above_limit_seconds, avg_power, avg_dbfs, max_dbfs, min_dbfs, alert_count, updated_utc
+                    FROM daily_stats ORDER BY day DESC LIMIT $limit;
+                    """;
+                cmd.Parameters.AddWithValue("$limit", days);
+                using SqliteDataReader r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    list.Add(new DailySummary
+                    {
+                        Day = r.GetString(0),
+                        MonitoredSeconds = r.GetDouble(1),
+                        AboveLimitSeconds = r.GetDouble(2),
+                        AvgPower = r.GetDouble(3),
+                        AvgDbfs = r.GetDouble(4),
+                        MaxDbfs = r.GetDouble(5),
+                        MinDbfs = r.GetDouble(6),
+                        AlertCount = r.GetInt32(7),
+                        UpdatedUtc = r.GetString(8),
+                    });
+                }
+            }
+            catch { }
+        }
+        return list;
+    }
+
+    public DailySummary? LoadDay(string day)
+    {
+        lock (_sync)
+        {
+            if (_disposed || _connection == null) return null;
+            try
+            {
+                using SqliteCommand cmd = _connection.CreateCommand();
+                cmd.CommandText = """
+                    SELECT day, monitored_seconds, above_limit_seconds, avg_power, avg_dbfs, max_dbfs, min_dbfs, alert_count, updated_utc
+                    FROM daily_stats WHERE day = $day;
+                    """;
+                cmd.Parameters.AddWithValue("$day", day);
+                using SqliteDataReader r = cmd.ExecuteReader();
+                if (!r.Read()) return null;
+                return new DailySummary
+                {
+                    Day = r.GetString(0),
+                    MonitoredSeconds = r.GetDouble(1),
+                    AboveLimitSeconds = r.GetDouble(2),
+                    AvgPower = r.GetDouble(3),
+                    AvgDbfs = r.GetDouble(4),
+                    MaxDbfs = r.GetDouble(5),
+                    MinDbfs = r.GetDouble(6),
+                    AlertCount = r.GetInt32(7),
+                    UpdatedUtc = r.GetString(8),
+                };
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+
+    public List<AlertRecord> LoadRecentAlerts(int count)
+    {
+        var list = new List<AlertRecord>();
+        lock (_sync)
+        {
+            if (_disposed || _connection == null) return list;
+            try
+            {
+                using SqliteCommand cmd = _connection.CreateCommand();
+                cmd.CommandText = """
+                    SELECT id, timestamp_utc, day, level_dbfs, threshold_dbfs, mode, above_seconds
+                    FROM alerts ORDER BY id DESC LIMIT $limit;
+                    """;
+                cmd.Parameters.AddWithValue("$limit", count);
+                using SqliteDataReader r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    list.Add(new AlertRecord
+                    {
+                        Id = r.GetInt64(0),
+                        TimestampLocal = ParseUtc(r.GetString(1)),
+                        Day = r.GetString(2),
+                        LevelDbfs = r.GetDouble(3),
+                        ThresholdDbfs = r.GetDouble(4),
+                        Mode = r.GetString(5),
+                        AboveSeconds = r.GetDouble(6),
+                    });
+                }
+            }
+            catch { }
+        }
+        return list;
+    }
+
+    public List<MinuteBucket> LoadMinuteBuckets(DateTime sinceLocal)
+    {
+        var list = new List<MinuteBucket>();
+        lock (_sync)
+        {
+            if (_disposed || _connection == null) return list;
+            try
+            {
+                using SqliteCommand cmd = _connection.CreateCommand();
+                cmd.CommandText = """
+                    SELECT bucket_start_utc, avg_power, sample_seconds
+                    FROM volume_buckets WHERE bucket_start_utc >= $since ORDER BY bucket_start_utc;
+                    """;
+                cmd.Parameters.AddWithValue("$since", sinceLocal.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+                using SqliteDataReader r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    list.Add(new MinuteBucket(ParseUtc(r.GetString(0)), r.GetDouble(1), r.GetDouble(2)));
+                }
+            }
+            catch { }
+        }
+        return list;
+    }
+
+    private static DateTime ParseUtc(string text)
+    {
+        DateTime dt = DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        return dt.Kind == DateTimeKind.Utc ? dt.ToLocalTime() : dt;
+    }
+
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { _connection?.Close(); } catch { }
+            try { _connection?.Dispose(); } catch { }
+            _connection = null;
+        }
+    }
+}

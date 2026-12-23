@@ -1,0 +1,773 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+using SoundGuard.Audio;
+using SoundGuard.Models;
+using SoundGuard.Services;
+
+namespace SoundGuard.ViewModels;
+
+public sealed class DeviceOption
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string ActualName { get; init; } = "";
+    public bool IsDefault => Id.Length == 0;
+    public override string ToString() => Name;
+}
+
+public sealed class DailyRowVm
+{
+    public string Day { get; init; } = "";
+    public string Monitored { get; init; } = "";
+    public string Average { get; init; } = "";
+    public string Above { get; init; } = "";
+    public string Alerts { get; init; } = "";
+}
+
+public sealed class AlertRowVm
+{
+    public string Time { get; init; } = "";
+    public string Level { get; init; } = "";
+    public string Limit { get; init; } = "";
+    public string Mode { get; init; } = "";
+}
+
+/// <summary>
+/// State and bindings for the whole UI. All members are used on the UI thread.
+/// The view model never touches the network.
+/// </summary>
+public sealed class MainViewModel : ObservableObject
+{
+    private static readonly Brush GreenBrush = Freeze("#4FBF7A");
+    private static readonly Brush RedBrush = Freeze("#FF777C");
+    private static readonly Brush MuteBrush = Freeze("#8B8B9E");
+
+    private readonly SettingsService _settingsService;
+    private readonly MonitoringService _monitoring;
+    private readonly HistoryService _history;
+    private readonly AudioDeviceManager _devices;
+    private readonly AlertService _alerts;
+    private readonly OfflineProtectionService _offline;
+    private readonly IAppShell _shell;
+    private readonly Dispatcher _dispatcher;
+    private readonly DispatcherTimer _saveTimer;
+
+    private ApplicationSettings S => _settingsService.Settings;
+
+    private bool _settingsDirty;
+    private bool _updatingDevices;
+    private bool _uiHidden;
+    private DateTime _lastTrayUpdate = DateTime.MinValue;
+    private string _lastTrayStatus = "";
+
+    public ObservableCollection<DeviceOption> DeviceOptions { get; } = new();
+    public ObservableCollection<DailyRowVm> HistoryRows { get; } = new();
+    public ObservableCollection<AlertRowVm> RecentAlerts { get; } = new();
+
+    /// <summary>Raised after the snapshot values were refreshed (for the chart and views).</summary>
+    public event Action? Updated;
+
+    public MainViewModel(
+        SettingsService settingsService,
+        MonitoringService monitoring,
+        HistoryService history,
+        AudioDeviceManager devices,
+        AlertService alerts,
+        OfflineProtectionService offline,
+        IAppShell shell)
+    {
+        _settingsService = settingsService;
+        _monitoring = monitoring;
+        _history = history;
+        _devices = devices;
+        _alerts = alerts;
+        _offline = offline;
+        _shell = shell;
+        _dispatcher = Dispatcher.CurrentDispatcher;
+
+        _saveTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(500),
+        };
+        _saveTimer.Tick += (_, _) =>
+        {
+            _saveTimer.Stop();
+            SaveSettingsNow();
+        };
+
+        LoadSettingsIntoFields();
+        BuildDeviceOptions();
+
+        _monitoring.Tick += OnTick;
+        _monitoring.DevicesChanged += OnDevicesChanged;
+        _monitoring.StateChanged += OnStateChanged;
+
+        RefreshFromSnapshot(updateTray: true);
+    }
+
+    // ------------------------------------------------------------------ Dashboard state
+
+    private string _statusText = "Paused";
+    public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
+
+    private bool _isOnline;
+    public bool IsOnline { get => _isOnline; private set => Set(ref _isOnline, value); }
+
+    private string _footerText = "";
+    public string FooterText { get => _footerText; private set => Set(ref _footerText, value); }
+
+    private string _liveText = "—";
+    public string LiveText { get => _liveText; private set => Set(ref _liveText, value); }
+
+    private string _peakText = "Peak —";
+    public string PeakText { get => _peakText; private set => Set(ref _peakText, value); }
+
+    private string _avgText = "—";
+    public string AvgText { get => _avgText; private set => Set(ref _avgText, value); }
+
+    private string _rollingText = "15 s: —";
+    public string RollingText { get => _rollingText; private set => Set(ref _rollingText, value); }
+
+    private string _limitText = "82.0 dB";
+    public string LimitText { get => _limitText; private set => Set(ref _limitText, value); }
+
+    private string _modeText = "Manual";
+    public string ModeText { get => _modeText; private set => Set(ref _modeText, value); }
+
+    private string _aboveText = "0:00";
+    public string AboveText { get => _aboveText; private set => Set(ref _aboveText, value); }
+
+    private string _lastAlertText = "Never";
+    public string LastAlertText { get => _lastAlertText; private set => Set(ref _lastAlertText, value); }
+
+    private string _alertCountText = "0";
+    public string AlertCountText { get => _alertCountText; private set => Set(ref _alertCountText, value); }
+
+    private string _loudestText = "—";
+    public string LoudestText { get => _loudestText; private set => Set(ref _loudestText, value); }
+
+    private string _quietestText = "—";
+    public string QuietestText { get => _quietestText; private set => Set(ref _quietestText, value); }
+
+    private string _durationText = "0:00";
+    public string DurationText { get => _durationText; private set => Set(ref _durationText, value); }
+
+    private bool _isLoud;
+    public bool IsLoud { get => _isLoud; private set => Set(ref _isLoud, value); }
+
+    private bool _isMonitoring;
+    public bool IsMonitoring { get => _isMonitoring; private set => Set(ref _isMonitoring, value); }
+
+    private int _chartRange = 1;
+    public int ChartRange
+    {
+        get => _chartRange;
+        set
+        {
+            if (value is not (1 or 6 or 24)) return;
+            if (Set(ref _chartRange, value)) Updated?.Invoke();
+        }
+    }
+
+    // ------------------------------------------------------------------ Settings bound properties
+
+    private double _inputGainDb;
+    public double InputGainDb
+    {
+        get => _inputGainDb;
+        set
+        {
+            double rounded = Math.Clamp(Math.Round(value), -20, 20);
+            if (!Set(ref _inputGainDb, rounded)) return;
+            S.InputGainDb = rounded;
+            OnPropertyChanged(nameof(InputGainText));
+            SettingsChanged(applyToAnalyzer: true);
+        }
+    }
+    public string InputGainText => FormatSignedDb(_inputGainDb);
+
+    private bool _useAutoThreshold;
+    public bool UseAutoThreshold
+    {
+        get => _useAutoThreshold;
+        set
+        {
+            if (!Set(ref _useAutoThreshold, value)) return;
+            S.UseAutoThreshold = value;
+            OnPropertyChanged(nameof(IsManualThresholdEnabled));
+            OnPropertyChanged(nameof(IsAutoMarginEnabled));
+            SettingsChanged(applyToAnalyzer: true);
+        }
+    }
+    public bool IsManualThresholdEnabled => !_useAutoThreshold;
+    public bool IsAutoMarginEnabled => _useAutoThreshold;
+
+    private double _autoMarginDb;
+    public double AutoMarginDb
+    {
+        get => _autoMarginDb;
+        set
+        {
+            double rounded = Math.Clamp(Math.Round(value), 5, 30);
+            if (!Set(ref _autoMarginDb, rounded)) return;
+            S.AutoMarginDb = rounded;
+            OnPropertyChanged(nameof(MarginText));
+            SettingsChanged(applyToAnalyzer: true);
+        }
+    }
+    public string MarginText => _autoMarginDb.ToString("0", CultureInfo.InvariantCulture) + " dB";
+
+    private double _manualThresholdDbfs;
+    public double ManualThresholdDbfs
+    {
+        get => _manualThresholdDbfs;
+        set
+        {
+            double rounded = Math.Clamp(Math.Round(value), -60, 0);
+            if (!Set(ref _manualThresholdDbfs, rounded)) return;
+            S.ManualThresholdDbfs = rounded;
+            OnPropertyChanged(nameof(ManualLimitText));
+            OnPropertyChanged(nameof(ManualLimitDisplay));
+            SettingsChanged(applyToAnalyzer: true);
+        }
+    }
+    public string ManualLimitText => (100.0 + _manualThresholdDbfs).ToString("0", CultureInfo.InvariantCulture) + " dB";
+
+    /// <summary>Manual limit for the settings slider: 0..100 dB (dBFS + 100), never negative.</summary>
+    public double ManualLimitDisplay
+    {
+        get => _manualThresholdDbfs + 100.0;
+        set => ManualThresholdDbfs = Math.Clamp(Math.Round(value), 40, 100) - 100.0;
+    }
+
+    public int SustainedIndex
+    {
+        get
+        {
+            double[] choices = { 0.5, 1.0, 2.0, 3.0 };
+            for (int i = 0; i < choices.Length; i++)
+            {
+                if (Math.Abs(choices[i] - S.SustainedSeconds) < 0.01) return i;
+            }
+            return 0;
+        }
+        set
+        {
+            double[] choices = { 0.5, 1.0, 2.0, 3.0 };
+            if (value < 0 || value >= choices.Length) return;
+            if (Math.Abs(S.SustainedSeconds - choices[value]) < 0.001) return;
+            S.SustainedSeconds = choices[value];
+            OnPropertyChanged();
+            SettingsChanged(applyToAnalyzer: true);
+        }
+    }
+
+    public int AlertDurationIndex
+    {
+        get => S.AlertDurationSeconds switch { 3 => 0, 5 => 1, 8 => 2, _ => 1 };
+        set
+        {
+            int seconds = value switch { 0 => 3, 2 => 8, _ => 5 };
+            if (S.AlertDurationSeconds == seconds) return;
+            S.AlertDurationSeconds = seconds;
+            OnPropertyChanged();
+            SaveSoon();
+        }
+    }
+
+    public int CooldownIndex
+    {
+        get => S.CooldownSeconds switch { 10 => 0, 120 => 2, _ => 1 };
+        set
+        {
+            int seconds = value switch { 0 => 10, 2 => 120, _ => 30 };
+            if (S.CooldownSeconds == seconds) return;
+            S.CooldownSeconds = seconds;
+            OnPropertyChanged();
+            SaveSoon();
+        }
+    }
+
+    public bool ShowNotifications
+    {
+        get => S.ShowNotifications;
+        set
+        {
+            if (S.ShowNotifications == value) return;
+            S.ShowNotifications = value;
+            OnPropertyChanged();
+            SaveSoon();
+        }
+    }
+
+    public bool LaunchAtStartup
+    {
+        get => S.LaunchAtStartup;
+        set
+        {
+            if (S.LaunchAtStartup == value) return;
+            S.LaunchAtStartup = value;
+            if (value) StartupService.Enable(); else StartupService.Disable();
+            OnPropertyChanged();
+            SaveSoon();
+        }
+    }
+
+    public bool StartMonitoringAutomatically
+    {
+        get => S.StartMonitoringAutomatically;
+        set
+        {
+            if (S.StartMonitoringAutomatically == value) return;
+            S.StartMonitoringAutomatically = value;
+            OnPropertyChanged();
+            SaveSoon();
+        }
+    }
+
+    public bool MinimizeToTray
+    {
+        get => S.MinimizeToTray;
+        set
+        {
+            if (S.MinimizeToTray == value) return;
+            S.MinimizeToTray = value;
+            OnPropertyChanged();
+            SaveSoon();
+        }
+    }
+
+    private DeviceOption? _selectedDevice;
+    public DeviceOption? SelectedDevice
+    {
+        get => _selectedDevice;
+        set
+        {
+            if (_updatingDevices || value == null || ReferenceEquals(_selectedDevice, value)) return;
+            _selectedDevice = value;
+            OnPropertyChanged();
+            S.Microphone.DeviceId = value.Id;
+            S.Microphone.DeviceName = value.ActualName;
+            OnPropertyChanged(nameof(BluetoothHintVisibility));
+            _monitoring.ChangeDevice();
+            SaveSoon();
+        }
+    }
+
+    public Visibility BluetoothHintVisibility
+    {
+        get
+        {
+            string name = _selectedDevice?.ActualName ?? "";
+            return AudioDeviceManager.LooksLikeBluetooth(name) ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    // ------------------------------------------------------------------ History
+
+    public bool HasHistory => HistoryRows.Count > 0;
+    public bool HasNoHistory => HistoryRows.Count == 0;
+    public bool HasRecentAlerts => RecentAlerts.Count > 0;
+    public bool HasNoRecentAlerts => RecentAlerts.Count == 0;
+
+    // ------------------------------------------------------------------ About / offline protection
+
+    public string VersionText { get; } = "SoundGuard " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
+    public string DataFolderText => AppPaths.DataFolder;
+
+    private string _offlineStatusText = "Offline protection not verified — status could not be read.";
+    public string OfflineStatusText { get => _offlineStatusText; private set => Set(ref _offlineStatusText, value); }
+
+    private Brush _offlineStatusBrush = MuteBrush;
+    public Brush OfflineStatusBrush { get => _offlineStatusBrush; private set => Set(ref _offlineStatusBrush, value); }
+
+    private string _offlineActionText = "Set up offline protection";
+    public string OfflineActionText { get => _offlineActionText; private set => Set(ref _offlineActionText, value); }
+
+    private bool _offlineBusy;
+    public bool OfflineActionEnabled => !_offlineBusy;
+
+    private OfflineProtectionState _offlineState = OfflineProtectionState.Unknown;
+
+    public async Task CheckOfflineProtectionAsync()
+    {
+        SetOfflineBusy(true);
+        try
+        {
+            OfflineProtectionResult result = await _offline.VerifyAsync();
+            ApplyOfflineResult(result);
+        }
+        finally
+        {
+            SetOfflineBusy(false);
+        }
+    }
+
+    public async Task RunOfflineActionAsync()
+    {
+        if (_offlineBusy) return;
+        SetOfflineBusy(true);
+        try
+        {
+            OfflineProtectionResult result;
+            if (_offlineState == OfflineProtectionState.Protected)
+            {
+                result = await _offline.VerifyAsync();
+            }
+            else
+            {
+                result = await _offline.RunSetupAsync();
+                // If setup ran but the result is not a clear state, verify once more.
+                if (result.State == OfflineProtectionState.Unknown)
+                {
+                    result = await _offline.VerifyAsync();
+                }
+            }
+            ApplyOfflineResult(result);
+        }
+        finally
+        {
+            SetOfflineBusy(false);
+        }
+    }
+
+    private void SetOfflineBusy(bool busy)
+    {
+        _offlineBusy = busy;
+        OnPropertyChanged(nameof(OfflineActionEnabled));
+    }
+
+    private void ApplyOfflineResult(OfflineProtectionResult result)
+    {
+        _offlineState = result.State;
+        OfflineStatusText = result.StatusText;
+        OfflineActionText = result.ActionLabel;
+        OfflineStatusBrush = result.State switch
+        {
+            OfflineProtectionState.Protected => GreenBrush,
+            OfflineProtectionState.Unknown => MuteBrush,
+            _ => RedBrush,
+        };
+    }
+
+    // ------------------------------------------------------------------ Actions
+
+    public void ToggleMonitoring()
+    {
+        _monitoring.Toggle();
+        RefreshFromSnapshot(updateTray: true);
+        Updated?.Invoke();
+    }
+
+    public void PreviewAlert()
+    {
+        _alerts.Preview();
+    }
+
+    /// <summary>Chart data for the selected range (1h / 6h / 24h). UI thread only.</summary>
+    public IReadOnlyList<ChartPoint?> GetChartPoints() =>
+        _history.GetChartPoints(_chartRange, DateTime.Now);
+
+    public MonitoringSnapshot GetSnapshot() => _monitoring.Snapshot;
+
+    public void RefreshHistoryAsync()
+    {
+        _ = LoadHistoryAsync();
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        List<DailySummary> daily;
+        List<AlertRecord> alerts;
+        try
+        {
+            daily = await Task.Run(() => _history.LoadDailySummaries(14));
+            alerts = await Task.Run(() => _history.LoadRecentAlerts(20));
+        }
+        catch
+        {
+            return;
+        }
+
+        DateTime today = DateTime.Today;
+        HistoryRows.Clear();
+        foreach (DailySummary d in daily)
+        {
+            HistoryRows.Add(new DailyRowVm
+            {
+                Day = FormatDay(d.Day, today),
+                Monitored = FormatDuration(d.MonitoredSeconds),
+                Average = d.MonitoredSeconds > 0 ? FormatDb(d.AvgDbfs) : "—",
+                Above = FormatDuration(d.AboveLimitSeconds),
+                Alerts = d.AlertCount.ToString(CultureInfo.InvariantCulture),
+            });
+        }
+        RecentAlerts.Clear();
+        foreach (AlertRecord a in alerts)
+        {
+            RecentAlerts.Add(new AlertRowVm
+            {
+                Time = a.TimestampLocal.ToString("d MMM, HH:mm", CultureInfo.InvariantCulture),
+                Level = FormatDb(a.LevelDbfs),
+                Limit = FormatDb(a.ThresholdDbfs),
+                Mode = a.Mode,
+            });
+        }
+        OnPropertyChanged(nameof(HasHistory));
+        OnPropertyChanged(nameof(HasNoHistory));
+        OnPropertyChanged(nameof(HasRecentAlerts));
+        OnPropertyChanged(nameof(HasNoRecentAlerts));
+    }
+
+    // ------------------------------------------------------------------ Window visibility
+
+    public void OnWindowShown()
+    {
+        _uiHidden = false;
+        RefreshFromSnapshot(updateTray: true);
+        Updated?.Invoke();
+    }
+
+    public void OnWindowHidden()
+    {
+        _uiHidden = true;
+    }
+
+    // ------------------------------------------------------------------ Service events
+
+    private void OnTick()
+    {
+        RefreshFromSnapshot(updateTray: false);
+    }
+
+    private void OnStateChanged()
+    {
+        UpdateTray(force: true);
+        if (!_uiHidden)
+        {
+            RefreshFromSnapshot(updateTray: true);
+            Updated?.Invoke();
+        }
+    }
+
+    private void OnDevicesChanged()
+    {
+        BuildDeviceOptions();
+    }
+
+    /// <summary>Refresh the bound dashboard strings from the latest snapshot.</summary>
+    private void RefreshFromSnapshot(bool updateTray)
+    {
+        MonitoringSnapshot s = _monitoring.Snapshot;
+        bool monitoring = s.Status == MonitoringStatus.Monitoring;
+        bool hasLive = monitoring && s.HasReading;
+
+        string pill = MonitoringStatusTexts.Pill(s.Status);
+        StatusText = pill;
+        IsOnline = monitoring;
+        IsMonitoring = monitoring;
+        IsLoud = monitoring && s.IsLoud;
+
+        LiveText = hasLive ? FormatDb(s.LiveDbfs) : "—";
+        PeakText = hasLive ? "Peak " + FormatDb(s.PeakDbfs) : "Peak —";
+        AvgText = s.AutoWarmupSeconds > 0 ? FormatDb(s.Avg1hDbfs) : "—";
+        RollingText = hasLive ? "15 s: " + FormatDb(s.RollingAvgDbfs) : "15 s: —";
+        LimitText = FormatDb(s.ThresholdDbfs);
+        ModeText = MonitoringStatusTexts.ModeLabel(s.IsAuto, s.MarginDb);
+        AboveText = FormatDuration(s.AboveSecondsToday);
+        LastAlertText = FormatLastAlert(s.LastAlertLocal);
+        AlertCountText = s.AlertCountToday.ToString(CultureInfo.InvariantCulture);
+        LoudestText = FormatDbOrDash(s.LoudestToday);
+        QuietestText = FormatDbOrDash(s.QuietestToday);
+        DurationText = FormatDuration(s.SessionSeconds);
+        FooterText = BuildFooter(s);
+
+        if (_uiHidden)
+        {
+            if (updateTray) UpdateTray(force: false);
+            return;
+        }
+
+        if (updateTray) UpdateTray(force: false);
+        Updated?.Invoke();
+    }
+
+    private void UpdateTray(bool force)
+    {
+        MonitoringSnapshot s = _monitoring.Snapshot;
+        DateTime now = DateTime.UtcNow;
+        if (!force && (now - _lastTrayUpdate).TotalMilliseconds < 1000) return;
+        _lastTrayUpdate = now;
+
+        bool monitoring = s.Status == MonitoringStatus.Monitoring;
+        string tooltip = monitoring && s.HasReading
+            ? "SoundGuard — Monitoring · " + FormatDb(s.LiveDbfs)
+            : "SoundGuard — " + MonitoringStatusTexts.Pill(s.Status);
+        _shell.SetTrayTooltip(tooltip);
+
+        bool paused = !_monitoring.IsActiveRequested;
+        if (force || _lastTrayStatus != tooltip)
+        {
+            _lastTrayStatus = tooltip;
+            _shell.SetTrayPaused(paused);
+        }
+    }
+
+    private static string BuildFooter(MonitoringSnapshot s)
+    {
+        switch (s.Status)
+        {
+            case MonitoringStatus.Monitoring:
+                string device = s.DeviceName.Length > 0 ? s.DeviceName : "microphone";
+                return $"Monitoring · {device} · WASAPI shared mode";
+            case MonitoringStatus.Starting:
+                return "Starting microphone…";
+            case MonitoringStatus.Paused:
+                return "Paused · microphone released";
+            default:
+                return string.IsNullOrWhiteSpace(s.ErrorMessage) ? MonitoringStatusTexts.Pill(s.Status) : s.ErrorMessage!;
+        }
+    }
+
+    // ------------------------------------------------------------------ Settings helpers
+
+    private void LoadSettingsIntoFields()
+    {
+        _inputGainDb = S.InputGainDb;
+        _useAutoThreshold = S.UseAutoThreshold;
+        _autoMarginDb = S.AutoMarginDb;
+        _manualThresholdDbfs = S.ManualThresholdDbfs;
+    }
+
+    private void SettingsChanged(bool applyToAnalyzer)
+    {
+        if (applyToAnalyzer) _monitoring.ApplySettings();
+        SaveSoon();
+    }
+
+    private void SaveSoon()
+    {
+        _settingsDirty = true;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    public void SaveSettingsNow()
+    {
+        _saveTimer.Stop();
+        if (!_settingsDirty) return;
+        _settingsDirty = false;
+        _settingsService.Save();
+    }
+
+    private void BuildDeviceOptions()
+    {
+        _updatingDevices = true;
+        try
+        {
+            string savedId = S.Microphone.DeviceId;
+            string savedName = S.Microphone.DeviceName;
+
+            DeviceOptions.Clear();
+            IReadOnlyList<AudioDeviceInfo> devices = _monitoring.Devices;
+            string? defaultId = _devices.GetDefaultDeviceId();
+            AudioDeviceInfo? defaultDevice = devices.FirstOrDefault(d => d.Id == defaultId);
+            DeviceOptions.Add(new DeviceOption
+            {
+                Id = "",
+                Name = defaultDevice != null ? $"System default — {defaultDevice.Name}" : "System default",
+                ActualName = defaultDevice?.Name ?? "",
+            });
+            foreach (AudioDeviceInfo d in devices)
+            {
+                DeviceOptions.Add(new DeviceOption { Id = d.Id, Name = d.Name, ActualName = d.Name });
+            }
+
+            DeviceOption? selected = null;
+            if (!string.IsNullOrEmpty(savedId))
+            {
+                selected = DeviceOptions.FirstOrDefault(o => o.Id == savedId);
+                if (selected == null)
+                {
+                    // Saved device is not connected right now. Keep it visible and selected.
+                    selected = new DeviceOption
+                    {
+                        Id = savedId,
+                        Name = (savedName.Length > 0 ? savedName : "Saved microphone") + " (not connected)",
+                        ActualName = savedName,
+                    };
+                    DeviceOptions.Add(selected);
+                }
+            }
+            selected ??= DeviceOptions[0];
+
+            _selectedDevice = selected;
+            OnPropertyChanged(nameof(SelectedDevice));
+            OnPropertyChanged(nameof(BluetoothHintVisibility));
+        }
+        finally
+        {
+            _updatingDevices = false;
+        }
+    }
+
+    // ------------------------------------------------------------------ Formatting
+
+    private static Brush Freeze(string hex)
+    {
+        var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>
+    /// Loudness shown in the UI: 0 dB (silence floor) to 100 dB (full scale). Higher = louder.
+    /// Internal math stays in dBFS; the display adds 100 so no shown value is negative.
+    /// </summary>
+    public const double DisplayOffset = 100.0;
+
+    private static string FormatDb(double db) =>
+        Math.Clamp(db + DisplayOffset, 0.0, 100.0).ToString("0.0", CultureInfo.InvariantCulture) + " dB";
+
+    private static string FormatDbOrDash(double? db) =>
+        db.HasValue ? FormatDb(db.Value) : "—";
+
+    private static string FormatSignedDb(double db) =>
+        (db >= 0 ? "+" : "") + db.ToString("0", CultureInfo.InvariantCulture) + " dB";
+
+    private static string FormatDuration(double seconds)
+    {
+        if (double.IsNaN(seconds) || seconds < 0) seconds = 0;
+        var t = TimeSpan.FromSeconds(seconds);
+        return t.TotalHours >= 1
+            ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}"
+            : $"{t.Minutes}:{t.Seconds:00}";
+    }
+
+    private static string FormatLastAlert(DateTime? local)
+    {
+        if (local == null) return "Never";
+        TimeSpan age = DateTime.Now - local.Value;
+        if (age.TotalSeconds < 0) age = TimeSpan.Zero;
+        if (age.TotalSeconds < 10) return "just now";
+        if (age.TotalSeconds < 60) return $"{(int)age.TotalSeconds} s ago";
+        if (age.TotalMinutes < 60) return $"{(int)age.TotalMinutes} min ago";
+        if (age.TotalHours < 24) return $"{(int)age.TotalHours} h ago";
+        return local.Value.ToString("d MMM, HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatDay(string dayText, DateTime today)
+    {
+        if (!DateTime.TryParseExact(dayText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime day))
+        {
+            return dayText;
+        }
+        if (day.Date == today.Date) return "Today";
+        if (day.Date == today.Date.AddDays(-1)) return "Yesterday";
+        return day.ToString("ddd, d MMM", CultureInfo.InvariantCulture);
+    }
+}
