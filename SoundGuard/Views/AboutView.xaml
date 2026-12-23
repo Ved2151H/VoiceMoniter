@@ -3,14 +3,21 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FontFamily="{StaticResource AppFont}"
              Foreground="{StaticResource TextBrush}">
-    <StackPanel>
-        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="About SoundGuard"/>
+    <Grid MinHeight="480">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="1*" MinHeight="110"/>
+            <RowDefinition Height="1.35*" MinHeight="150"/>
+            <RowDefinition Height="0.7*" MinHeight="80"/>
+        </Grid.RowDefinitions>
 
-        <Border Style="{StaticResource PanelStyle}" Margin="0,8,0,0">
-            <StackPanel>
+        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="About SoundGuard" Margin="0,0,0,6"/>
+
+        <Border Grid.Row="1" Style="{StaticResource PanelStyle}" Padding="16,10">
+            <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="Audio is analyzed locally. Actual calibrated room decibels are not displayed."
                            Foreground="{StaticResource MuteBrush}" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding VersionText}" Foreground="{StaticResource MuteBrush}" Margin="0,8,0,0"/>
+                <TextBlock Text="{Binding VersionText}" Foreground="{StaticResource MuteBrush}" Margin="0,6,0,0"/>
                 <TextBlock Text="No audio is recorded. No data leaves this computer."
                            Foreground="{StaticResource MuteBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding DataFolderText, StringFormat=Data folder: {0}}"
@@ -18,25 +25,25 @@
             </StackPanel>
         </Border>
 
-        <Border Style="{StaticResource PanelStyle}" Margin="0,12,0,0">
-            <StackPanel>
-                <TextBlock Text="Offline protection" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,8"/>
+        <Border Grid.Row="2" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="16,10">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Offline protection" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
                 <TextBlock Text="{Binding OfflineStatusText}" Foreground="{Binding OfflineStatusBrush}"
                            TextWrapping="Wrap" FontSize="14"/>
                 <TextBlock Text="SoundGuard contains no network code and never accesses the internet. The firewall rule blocks any future outbound connection from this program."
-                           Foreground="{StaticResource MuteBrush}" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                <Button Style="{StaticResource BaseButtonStyle}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                           Foreground="{StaticResource MuteBrush}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                <Button Style="{StaticResource BaseButtonStyle}" HorizontalAlignment="Left" Margin="0,10,0,0"
                         Content="{Binding OfflineActionText}" IsEnabled="{Binding OfflineActionEnabled}"
                         Click="OfflineAction_Click"/>
             </StackPanel>
         </Border>
 
-        <Border Style="{StaticResource PanelStyle}" Margin="0,12,0,0">
-            <StackPanel>
-                <TextBlock Text="Libraries" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+        <Border Grid.Row="3" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="16,10">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Libraries" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,4"/>
                 <TextBlock Text="NAudio.Wasapi (MIT) · H.NotifyIcon.Wpf (MIT) · Microsoft.Data.Sqlite (MIT)"
                            Foreground="{StaticResource MuteBrush}" TextWrapping="Wrap"/>
             </StackPanel>
         </Border>
-    </StackPanel>
+    </Grid>
 </UserControl>

@@ -8,8 +8,9 @@ public readonly record struct AudioChunk(
     int SampleRate,
     DateTime LocalTime);
 
-/// <summary>One finalized one-second bucket. Held in memory and rolled up to minutes.</summary>
-public readonly record struct SecondBucket(DateTime StartLocal, double Power, double Seconds);
+/// <summary>One finalized one-second bucket. Held in memory and rolled up to minutes and hours.
+/// Power is the mean square for the second; MaxDbfs / MinDbfs are the loudest and quietest live levels in it.</summary>
+public readonly record struct SecondBucket(DateTime StartLocal, double Power, double Seconds, double MaxDbfs = -100, double MinDbfs = -100);
 
 /// <summary>One finalized one-minute bucket for the 6h / 24h chart and SQLite.</summary>
 public readonly record struct MinuteBucket(DateTime StartLocal, double Power, double Seconds);

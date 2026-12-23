@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:SoundGuard.Views"
         Title="SoundGuard"
-        Width="1080" Height="680" MinWidth="880" MinHeight="600"
+        Width="1080" Height="680"
         WindowStartupLocation="CenterScreen"
-        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanResize"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         Icon="/Assets/Icons/soundguard.ico"
         FontFamily="{StaticResource AppFont}"
         Foreground="{StaticResource TextBrush}"
@@ -56,8 +56,6 @@
                 <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
                     <Button Style="{StaticResource WindowButtonStyle}" Click="Minimize_Click" ToolTip="Minimize"
                             AutomationProperties.Name="Minimize" Content="&#x2013;"/>
-                    <Button x:Name="MaxButton" Style="{StaticResource WindowButtonStyle}" Click="Maximize_Click" ToolTip="Maximize"
-                            AutomationProperties.Name="Maximize" Content="&#x25A1;" Margin="2,0"/>
                     <Button Style="{StaticResource CloseButtonStyle}" Click="Close_Click" ToolTip="Close"
                             AutomationProperties.Name="Close" Content="&#x2715;"/>
                 </StackPanel>
@@ -66,8 +64,8 @@
             <!-- Content -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="190"/>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="19*" MinWidth="150" MaxWidth="200"/>
+                    <ColumnDefinition Width="81*"/>
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.Column="0" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
@@ -99,14 +97,26 @@
                     </StackPanel>
                 </Border>
 
-                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
-                    <Grid Margin="24,10,16,14">
-                        <views:DashboardView x:Name="DashView"/>
-                        <views:HistoryView x:Name="HistView" Visibility="Collapsed"/>
-                        <views:SettingsView x:Name="SetView" Visibility="Collapsed"/>
-                        <views:AboutView x:Name="AboutViewCtl" Visibility="Collapsed"/>
+                <!-- Content area. The pages use normal Grid layouts (no scaling transforms).
+                     The host is capped at 1040 x 740 and centered, so on a larger window the free space
+                     goes to the margins and no font, button or panel grows any more. Each page scrolls
+                     inside its own ScrollViewer when the window is too small for its minimum layout. -->
+                <Grid Grid.Column="1" Margin="16,8,14,12">
+                    <Grid MaxWidth="1040" MaxHeight="740" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                        <ScrollViewer x:Name="DashScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <views:DashboardView x:Name="DashView" MinHeight="545"/>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="HistScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                            <views:HistoryView x:Name="HistView" MinHeight="480"/>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="SetScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                            <views:SettingsView x:Name="SetView" MinHeight="540"/>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="AboutScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                            <views:AboutView x:Name="AboutViewCtl" MinHeight="480"/>
+                        </ScrollViewer>
                     </Grid>
-                </ScrollViewer>
+                </Grid>
             </Grid>
         </Grid>
     </Border>

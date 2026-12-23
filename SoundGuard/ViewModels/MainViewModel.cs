@@ -19,21 +19,13 @@ public sealed class DeviceOption
     public override string ToString() => Name;
 }
 
-public sealed class DailyRowVm
+public sealed class HourlyRowVm
 {
-    public string Day { get; init; } = "";
-    public string Monitored { get; init; } = "";
+    public string Hour { get; init; } = "";
     public string Average { get; init; } = "";
-    public string Above { get; init; } = "";
+    public string Max { get; init; } = "";
+    public string Min { get; init; } = "";
     public string Alerts { get; init; } = "";
-}
-
-public sealed class AlertRowVm
-{
-    public string Time { get; init; } = "";
-    public string Level { get; init; } = "";
-    public string Limit { get; init; } = "";
-    public string Mode { get; init; } = "";
 }
 
 /// <summary>
@@ -65,8 +57,7 @@ public sealed class MainViewModel : ObservableObject
     private string _lastTrayStatus = "";
 
     public ObservableCollection<DeviceOption> DeviceOptions { get; } = new();
-    public ObservableCollection<DailyRowVm> HistoryRows { get; } = new();
-    public ObservableCollection<AlertRowVm> RecentAlerts { get; } = new();
+    public ObservableCollection<HourlyRowVm> HistoryRows { get; } = new();
 
     /// <summary>Raised after the snapshot values were refreshed (for the chart and views).</summary>
     public event Action? Updated;
@@ -266,12 +257,15 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    private static readonly int[] CooldownChoices = { 5, 10, 60, 120, 300 };
+
+    /// <summary>Alert duration: 1 to 5 seconds (index 0 = 1 second).</summary>
     public int AlertDurationIndex
     {
-        get => S.AlertDurationSeconds switch { 3 => 0, 5 => 1, 8 => 2, _ => 1 };
+        get => Math.Clamp(S.AlertDurationSeconds, 1, 5) - 1;
         set
         {
-            int seconds = value switch { 0 => 3, 2 => 8, _ => 5 };
+            int seconds = Math.Clamp(value + 1, 1, 5);
             if (S.AlertDurationSeconds == seconds) return;
             S.AlertDurationSeconds = seconds;
             OnPropertyChanged();
@@ -279,12 +273,28 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Alert cooldown: 5 s, 10 s, 1 min, 2 min, 5 min.</summary>
     public int CooldownIndex
     {
-        get => S.CooldownSeconds switch { 10 => 0, 120 => 2, _ => 1 };
+        get
+        {
+            int best = 0;
+            int bestDiff = int.MaxValue;
+            for (int i = 0; i < CooldownChoices.Length; i++)
+            {
+                int diff = Math.Abs(CooldownChoices[i] - S.CooldownSeconds);
+                if (diff < bestDiff)
+                {
+                    bestDiff = diff;
+                    best = i;
+                }
+            }
+            return best;
+        }
         set
         {
-            int seconds = value switch { 0 => 10, 2 => 120, _ => 30 };
+            if (value < 0 || value >= CooldownChoices.Length) return;
+            int seconds = CooldownChoices[value];
             if (S.CooldownSeconds == seconds) return;
             S.CooldownSeconds = seconds;
             OnPropertyChanged();
@@ -303,6 +313,34 @@ public sealed class MainViewModel : ObservableObject
             SaveSoon();
         }
     }
+
+    public int BeepSoundIndex
+    {
+        get => S.BeepSoundIndex;
+        set
+        {
+            int index = Math.Clamp(value, 0, ApplicationSettings.BeepSoundCount - 1);
+            if (S.BeepSoundIndex == index) return;
+            S.BeepSoundIndex = index;
+            OnPropertyChanged();
+            SaveSoon();
+        }
+    }
+
+    private double _beepVolumePercent;
+    public double BeepVolumePercent
+    {
+        get => _beepVolumePercent;
+        set
+        {
+            double rounded = Math.Clamp(Math.Round(value), 0, 100);
+            if (!Set(ref _beepVolumePercent, rounded)) return;
+            S.BeepVolumePercent = (int)rounded;
+            OnPropertyChanged(nameof(BeepVolumeText));
+            SaveSoon();
+        }
+    }
+    public string BeepVolumeText => _beepVolumePercent.ToString("0", CultureInfo.InvariantCulture) + "%";
 
     public bool LaunchAtStartup
     {
@@ -371,8 +409,6 @@ public sealed class MainViewModel : ObservableObject
 
     public bool HasHistory => HistoryRows.Count > 0;
     public bool HasNoHistory => HistoryRows.Count == 0;
-    public bool HasRecentAlerts => RecentAlerts.Count > 0;
-    public bool HasNoRecentAlerts => RecentAlerts.Count == 0;
 
     // ------------------------------------------------------------------ About / offline protection
 
@@ -474,19 +510,13 @@ public sealed class MainViewModel : ObservableObject
 
     public MonitoringSnapshot GetSnapshot() => _monitoring.Snapshot;
 
+    /// <summary>Reloads the hourly history rows (average, max, min, alert count per hour).</summary>
     public void RefreshHistoryAsync()
     {
-        _ = LoadHistoryAsync();
-    }
-
-    private async Task LoadHistoryAsync()
-    {
-        List<DailySummary> daily;
-        List<AlertRecord> alerts;
+        List<HourlySummary> hours;
         try
         {
-            daily = await Task.Run(() => _history.LoadDailySummaries(14));
-            alerts = await Task.Run(() => _history.LoadRecentAlerts(20));
+            hours = _history.GetHourlySummaries(7);
         }
         catch
         {
@@ -495,32 +525,20 @@ public sealed class MainViewModel : ObservableObject
 
         DateTime today = DateTime.Today;
         HistoryRows.Clear();
-        foreach (DailySummary d in daily)
+        foreach (HourlySummary h in hours)
         {
-            HistoryRows.Add(new DailyRowVm
+            bool hasAudio = h.SampleSeconds > 0;
+            HistoryRows.Add(new HourlyRowVm
             {
-                Day = FormatDay(d.Day, today),
-                Monitored = FormatDuration(d.MonitoredSeconds),
-                Average = d.MonitoredSeconds > 0 ? FormatDb(d.AvgDbfs) : "—",
-                Above = FormatDuration(d.AboveLimitSeconds),
-                Alerts = d.AlertCount.ToString(CultureInfo.InvariantCulture),
-            });
-        }
-        RecentAlerts.Clear();
-        foreach (AlertRecord a in alerts)
-        {
-            RecentAlerts.Add(new AlertRowVm
-            {
-                Time = a.TimestampLocal.ToString("d MMM, HH:mm", CultureInfo.InvariantCulture),
-                Level = FormatDb(a.LevelDbfs),
-                Limit = FormatDb(a.ThresholdDbfs),
-                Mode = a.Mode,
+                Hour = FormatHour(h.HourStartLocal, today),
+                Average = hasAudio ? FormatDb(h.AvgDbfs) : "—",
+                Max = hasAudio ? FormatDb(h.MaxDbfs) : "—",
+                Min = hasAudio ? FormatDb(h.MinDbfs) : "—",
+                Alerts = h.AlertCount.ToString(CultureInfo.InvariantCulture),
             });
         }
         OnPropertyChanged(nameof(HasHistory));
         OnPropertyChanged(nameof(HasNoHistory));
-        OnPropertyChanged(nameof(HasRecentAlerts));
-        OnPropertyChanged(nameof(HasNoRecentAlerts));
     }
 
     // ------------------------------------------------------------------ Window visibility
@@ -641,6 +659,7 @@ public sealed class MainViewModel : ObservableObject
         _useAutoThreshold = S.UseAutoThreshold;
         _autoMarginDb = S.AutoMarginDb;
         _manualThresholdDbfs = S.ManualThresholdDbfs;
+        _beepVolumePercent = S.BeepVolumePercent;
     }
 
     private void SettingsChanged(bool applyToAnalyzer)
@@ -760,14 +779,11 @@ public sealed class MainViewModel : ObservableObject
         return local.Value.ToString("d MMM, HH:mm", CultureInfo.InvariantCulture);
     }
 
-    private static string FormatDay(string dayText, DateTime today)
+    private static string FormatHour(DateTime hour, DateTime today)
     {
-        if (!DateTime.TryParseExact(dayText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime day))
-        {
-            return dayText;
-        }
-        if (day.Date == today.Date) return "Today";
-        if (day.Date == today.Date.AddDays(-1)) return "Yesterday";
-        return day.ToString("ddd, d MMM", CultureInfo.InvariantCulture);
+        string time = hour.ToString("HH:00", CultureInfo.InvariantCulture);
+        if (hour.Date == today.Date) return "Today, " + time;
+        if (hour.Date == today.Date.AddDays(-1)) return "Yesterday, " + time;
+        return hour.ToString("ddd, d MMM", CultureInfo.InvariantCulture) + ", " + time;
     }
 }

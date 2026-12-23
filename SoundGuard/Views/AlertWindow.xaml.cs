@@ -22,6 +22,9 @@ public partial class AlertWindow : Window
 
     private readonly DispatcherTimer _timer;
     private bool _hiding;
+    private bool _holding;      // true while the voice is still above the limit: the auto-dismiss timer waits
+    private bool _loud;
+    private int _durationSeconds = 5;
     private int _shownLoudSeconds = -1;
 
     public AlertWindow()
@@ -58,7 +61,10 @@ public partial class AlertWindow : Window
     public void ShowAlert(int durationSeconds)
     {
         _timer.Stop();
-        _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, durationSeconds));
+        _durationSeconds = Math.Max(1, durationSeconds);
+        _timer.Interval = TimeSpan.FromSeconds(_durationSeconds);
+        _holding = false;
+        _loud = false;
 
         BeginAnimation(OpacityProperty, null);
         Slide.BeginAnimation(TranslateTransform.YProperty, null);
@@ -66,7 +72,7 @@ public partial class AlertWindow : Window
 
         bool needsEntrance = !IsVisible || Opacity < 0.01;
         _shownLoudSeconds = -1;
-        SetLoudSeconds(0);
+        LoudForText.Text = "High for 0 s";
         if (!IsVisible)
         {
             Opacity = 0;
@@ -96,10 +102,37 @@ public partial class AlertWindow : Window
         _timer.Start();
     }
 
-    /// <summary>Update the live counter of how long the voice has been too high (whole seconds).</summary>
+    /// <summary>
+    /// Update the live counter of how long the voice has been too high (whole seconds).
+    /// The alert stays on screen while the counter is growing: the auto-dismiss timer is
+    /// paused during loud sound and starts again from the full duration when the voice drops.
+    /// </summary>
     public void SetLoudSeconds(double seconds)
     {
-        int whole = (int)Math.Floor(Math.Max(0, seconds));
+        double value = Math.Max(0, seconds);
+        bool loud = value > 0.0;
+
+        if (loud != _loud)
+        {
+            _loud = loud;
+            if (loud)
+            {
+                _holding = true;
+                _timer.Stop();
+            }
+            else if (_holding)
+            {
+                _holding = false;
+                if (IsVisible && !_hiding)
+                {
+                    // Loud sound ended: hide after the normal alert duration counted from now.
+                    _timer.Interval = TimeSpan.FromSeconds(_durationSeconds);
+                    _timer.Start();
+                }
+            }
+        }
+
+        int whole = (int)Math.Floor(value);
         if (whole == _shownLoudSeconds) return;
         _shownLoudSeconds = whole;
         LoudForText.Text = $"High for {whole} s";
@@ -108,6 +141,7 @@ public partial class AlertWindow : Window
     private void Dismiss_Click(object sender, RoutedEventArgs e)
     {
         _timer.Stop();
+        _holding = false;
         HideAnimated();
     }
 

@@ -15,15 +15,14 @@ public partial class MainWindow : Window
 {
     private const int DwmwaWindowCornerPreference = 33;
     private const int DwmwcpRound = 2;
+    private const int WmGetMinMaxInfo = 0x0024;
     private const int MinimizeAnimMs = 190;
     private const int EntranceAnimMs = 230;
-    private const int WindowAnimMs = 220;
 
     private readonly MainViewModel _vm;
     private readonly SettingsService _settings;
     private readonly IAppShell _shell;
     private bool _uiActive;
-    private bool _animatingWindow;
     private bool _minimizing;
     private int _animGen;
 
@@ -68,12 +67,43 @@ public partial class MainWindow : Window
         {
             // Older Windows without DWM corner support; the rounded Border is enough.
         }
+
+        HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmGetMinMaxInfo && lParam != IntPtr.Zero)
+        {
+            // Maximizing is disabled. A maximize request (button, double click, snap, Win+Up)
+            // gets the current window size and place, so the window does not grow to full screen.
+            try
+            {
+                if (GetWindowRect(hwnd, out RECT r))
+                {
+                    MINMAXINFO info = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+                    info.ptMaxPosition.X = r.Left;
+                    info.ptMaxPosition.Y = r.Top;
+                    info.ptMaxSize.X = r.Right - r.Left;
+                    info.ptMaxSize.Y = r.Bottom - r.Top;
+                    Marshal.StructureToPtr(info, lParam, false);
+                }
+            }
+            catch
+            {
+                // Leave the default values if anything goes wrong.
+            }
+            return IntPtr.Zero;
+        }
+        return IntPtr.Zero;
     }
 
     // The tray/UI-active state is driven from App via OnTrayVisibilityChanged-style calls:
     // the window itself reports transitions between visible and hidden/minimized.
     private void OnWindowStateChanged()
     {
+        if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+
         bool minimized = WindowState == WindowState.Minimized;
         bool active = IsVisible && !minimized;
         if (active != _uiActive)
@@ -93,32 +123,9 @@ public partial class MainWindow : Window
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2)
-        {
-            ToggleMaximize();
-            return;
-        }
         if (e.LeftButton != MouseButtonState.Pressed) return;
         if (e.OriginalSource is DependencyObject d && IsInsideButton(d)) return;
 
-        if (WindowState == WindowState.Maximized)
-        {
-            // Un-maximize under the cursor (macOS style): keep the pointer at the same relative spot on the title bar.
-            CancelWindowAnimation();
-            Point inWindow = e.GetPosition(this);
-            double fx = ActualWidth > 0 ? Math.Clamp(inWindow.X / ActualWidth, 0.02, 0.98) : 0.5;
-            double fh = Math.Min(inWindow.Y, 40.0);
-            Rect restore = RestoreBounds;
-            bool hasCursor = TryGetCursorScreenDip(out double cursorX, out double cursorY);
-            WindowState = WindowState.Normal;
-            if (hasCursor && !restore.IsEmpty && restore.Width >= MinWidth)
-            {
-                Left = cursorX - fx * restore.Width;
-                Top = cursorY - fh;
-            }
-            ResetShellVisuals();
-            PopAnimation(NextAnim());
-        }
         try
         {
             DragMove();
@@ -144,29 +151,9 @@ public partial class MainWindow : Window
         MinimizeAnimated();
     }
 
-    private void Maximize_Click(object sender, RoutedEventArgs e)
-    {
-        ToggleMaximize();
-    }
-
-    private void ToggleMaximize()
-    {
-        if (_animatingWindow || _minimizing) return;
-        if (WindowState == WindowState.Maximized)
-        {
-            RestoreAnimated();
-        }
-        else
-        {
-            MaximizeAnimated();
-        }
-    }
-
     // ------------------------------------------------------------------ Window animations
     //
     // All motion runs on the render thread through WPF animations on transforms and opacity.
-    // The window rectangle itself is never resized step by step: the round-trip maximize/restore
-    // is drawn as a GPU transform of the content, which keeps it smooth at high refresh rates.
 
     private int NextAnim()
     {
@@ -174,96 +161,9 @@ public partial class MainWindow : Window
         return _animGen;
     }
 
-    private void CancelWindowAnimation()
-    {
-        _animatingWindow = false;
-        NextAnim();
-    }
-
-    private Rect CurrentBounds()
-    {
-        double w = ActualWidth > 0 ? ActualWidth : Width;
-        double h = ActualHeight > 0 ? ActualHeight : Height;
-        return new Rect(Left, Top, w, h);
-    }
-
-    private void MaximizeAnimated()
-    {
-        if (_animatingWindow || _minimizing) return;
-        _animatingWindow = true;
-        int gen = NextAnim();
-        Rect from = CurrentBounds();
-
-        WindowState = WindowState.Maximized;
-        Rect to = CurrentBounds();
-        if (to.Width <= from.Width + 1 && to.Height <= from.Height + 1)
-        {
-            // The state change is applied on the next message; use the monitor work area as the target.
-            to = GetWindowWorkAreaDips();
-        }
-
-        double sx = Math.Clamp(from.Width / to.Width, 0.05, 4);
-        double sy = Math.Clamp(from.Height / to.Height, 0.05, 4);
-        double dx = (from.Left + from.Width / 2) - (to.Left + to.Width / 2);
-        double dy = (from.Top + from.Height / 2) - (to.Top + to.Height / 2);
-
-        Shell.BeginAnimation(UIElement.OpacityProperty, null);
-        Shell.Opacity = 1;
-
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        TimeSpan dur = TimeSpan.FromMilliseconds(WindowAnimMs);
-        var ax = new DoubleAnimation(sx, 1, dur) { EasingFunction = ease };
-        ax.Completed += (_, _) =>
-        {
-            if (gen != _animGen) return;
-            _animatingWindow = false;
-            ResetShellVisuals();
-        };
-        ShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, ax);
-        ShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(sy, 1, dur) { EasingFunction = ease });
-        ShellSlide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, dur) { EasingFunction = ease });
-        ShellSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, dur) { EasingFunction = ease });
-    }
-
-    private void RestoreAnimated()
-    {
-        if (_animatingWindow || _minimizing) return;
-        Rect from = CurrentBounds();
-        Rect to = RestoreBounds;
-        if (to.IsEmpty || to.Width < MinWidth || to.Height < MinHeight)
-        {
-            WindowState = WindowState.Normal;
-            return;
-        }
-        _animatingWindow = true;
-        int gen = NextAnim();
-
-        double sx = Math.Clamp(to.Width / from.Width, 0.05, 4);
-        double sy = Math.Clamp(to.Height / from.Height, 0.05, 4);
-        double dx = (to.Left + to.Width / 2) - (from.Left + from.Width / 2);
-        double dy = (to.Top + to.Height / 2) - (from.Top + from.Height / 2);
-
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        TimeSpan dur = TimeSpan.FromMilliseconds(WindowAnimMs);
-        var ax = new DoubleAnimation(1, sx, dur) { EasingFunction = ease };
-        ax.Completed += (_, _) =>
-        {
-            if (gen != _animGen) return;
-            _animatingWindow = false;
-            // The content now sits exactly on the restored rectangle; switching the window state is invisible.
-            WindowState = WindowState.Normal;
-            ResetShellVisuals();
-        };
-        ShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, ax);
-        ShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, sy, dur) { EasingFunction = ease });
-        ShellSlide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, dx, dur) { EasingFunction = ease });
-        ShellSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, dy, dur) { EasingFunction = ease });
-    }
-
     private void MinimizeAnimated()
     {
         if (_minimizing) return;
-        _animatingWindow = false;
         int gen = NextAnim();
         _minimizing = true;
         bool toTray = _settings.Settings.MinimizeToTray;
@@ -296,7 +196,7 @@ public partial class MainWindow : Window
 
     private void PlayEntrance()
     {
-        if (_minimizing || _animatingWindow) return;
+        if (_minimizing) return;
         NextAnim();
         ResetShellVisuals();
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -305,20 +205,6 @@ public partial class MainWindow : Window
         ShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.93, 1, dur) { EasingFunction = ease });
         ShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.93, 1, dur) { EasingFunction = ease });
         ShellSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, dur) { EasingFunction = ease });
-    }
-
-    private void PopAnimation(int gen)
-    {
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        TimeSpan dur = TimeSpan.FromMilliseconds(190);
-        var ax = new DoubleAnimation(0.96, 1, dur) { EasingFunction = ease };
-        ax.Completed += (_, _) =>
-        {
-            if (gen != _animGen) return;
-            ResetShellVisuals();
-        };
-        ShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, ax);
-        ShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1, dur) { EasingFunction = ease });
     }
 
     private void ResetShellVisuals()
@@ -333,71 +219,6 @@ public partial class MainWindow : Window
         ShellScale.ScaleY = 1;
         ShellSlide.X = 0;
         ShellSlide.Y = 0;
-    }
-
-    private Rect GetWindowWorkAreaDips()
-    {
-        try
-        {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd != IntPtr.Zero)
-            {
-                IntPtr monitor = MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
-                if (monitor != IntPtr.Zero)
-                {
-                    var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-                    if (GetMonitorInfo(monitor, ref info))
-                    {
-                        uint dpiX = 96, dpiY = 96;
-                        try
-                        {
-                            if (GetDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, out uint dx, out uint dy) == 0 && dx > 0 && dy > 0)
-                            {
-                                dpiX = dx;
-                                dpiY = dy;
-                            }
-                        }
-                        catch
-                        {
-                            // Older Windows: keep 96 DPI.
-                        }
-
-                        double sx = dpiX / 96.0;
-                        double sy = dpiY / 96.0;
-                        return new Rect(
-                            info.rcWork.Left / sx,
-                            info.rcWork.Top / sy,
-                            (info.rcWork.Right - info.rcWork.Left) / sx,
-                            (info.rcWork.Bottom - info.rcWork.Top) / sy);
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // Fall through to the primary work area.
-        }
-        return SystemParameters.WorkArea;
-    }
-
-    private bool TryGetCursorScreenDip(out double x, out double y)
-    {
-        x = 0;
-        y = 0;
-        try
-        {
-            if (!GetCursorPos(out POINT pt)) return false;
-            DpiScale dpi = VisualTreeHelper.GetDpi(this);
-            double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1;
-            double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1;
-            x = pt.X / sx;
-            y = pt.Y / sy;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private void Close_Click(object sender, RoutedEventArgs e)
@@ -415,10 +236,12 @@ public partial class MainWindow : Window
 
     private void ShowSection(int index)
     {
-        DashView.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistView.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-        SetView.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
-        AboutViewCtl.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        // Hide the whole page host (ScrollViewer), not only the view inside it:
+        // hidden pages must not stay in the hit-test tree above the visible page.
+        DashScroll.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistScroll.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        SetScroll.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        AboutScroll.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
 
         UIElement shown = index switch
         {
@@ -450,13 +273,6 @@ public partial class MainWindow : Window
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct RECT
     {
         public int Left;
@@ -466,12 +282,20 @@ public partial class MainWindow : Window
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct MONITORINFO
+    private struct POINT
     {
-        public int cbSize;
-        public RECT rcMonitor;
-        public RECT rcWork;
-        public uint dwFlags;
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MINMAXINFO
+    {
+        public POINT ptReserved;
+        public POINT ptMaxSize;
+        public POINT ptMaxPosition;
+        public POINT ptMinTrackSize;
+        public POINT ptMaxTrackSize;
     }
 
     [DllImport("dwmapi.dll")]
@@ -479,15 +303,5 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorPos(out POINT lpPoint);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
-
-    [DllImport("shcore.dll")]
-    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 }

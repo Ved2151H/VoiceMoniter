@@ -75,7 +75,8 @@ public sealed class AlertService : IDisposable
         catch { }
 
         // Short beep runs asynchronously on a worker thread; alert timing is not touched.
-        AlertBeep.Play();
+        ApplicationSettings settings = _settingsProvider();
+        AlertBeep.Play(settings.BeepSoundIndex, settings.BeepVolumePercent);
     }
 
     public void Close()

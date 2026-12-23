@@ -72,6 +72,19 @@ public sealed class DatabaseService : IDisposable
                     sample_seconds   REAL NOT NULL
                 );
                 """);
+
+            Exec("""
+                CREATE TABLE IF NOT EXISTS hourly_stats (
+                    hour             TEXT PRIMARY KEY,
+                    avg_power        REAL NOT NULL DEFAULT 0,
+                    avg_dbfs         REAL NOT NULL DEFAULT -100,
+                    max_dbfs         REAL NOT NULL DEFAULT -100,
+                    min_dbfs         REAL NOT NULL DEFAULT -100,
+                    sample_seconds   REAL NOT NULL DEFAULT 0,
+                    alert_count      INTEGER NOT NULL DEFAULT 0,
+                    updated_utc      TEXT NOT NULL
+                );
+                """);
         }
     }
 
@@ -83,7 +96,7 @@ public sealed class DatabaseService : IDisposable
     }
 
     /// <summary>Write one aggregated batch. Runs on a background thread.</summary>
-    public void FlushBatch(DailySummary? daily, IReadOnlyList<MinuteBucket> minutes, IReadOnlyList<AlertRecord> alerts, DateTime utcNow)
+    public void FlushBatch(DailySummary? daily, IReadOnlyList<MinuteBucket> minutes, IReadOnlyList<AlertRecord> alerts, IReadOnlyList<HourlySummary> hours, DateTime utcNow)
     {
         lock (_sync)
         {
@@ -173,12 +186,51 @@ public sealed class DatabaseService : IDisposable
                     }
                 }
 
-                // Prune: keep 48 h of minute buckets, 365 days of daily rows.
+                if (hours.Count > 0)
+                {
+                    using SqliteCommand cmd = _connection.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = """
+                        INSERT INTO hourly_stats (hour, avg_power, avg_dbfs, max_dbfs, min_dbfs, sample_seconds, alert_count, updated_utc)
+                        VALUES ($hour, $pwr, $avg, $max, $min, $sec, $alerts, $upd)
+                        ON CONFLICT(hour) DO UPDATE SET
+                            avg_power = excluded.avg_power,
+                            avg_dbfs = excluded.avg_dbfs,
+                            max_dbfs = excluded.max_dbfs,
+                            min_dbfs = excluded.min_dbfs,
+                            sample_seconds = excluded.sample_seconds,
+                            alert_count = excluded.alert_count,
+                            updated_utc = excluded.updated_utc;
+                        """;
+                    var pHour = cmd.Parameters.Add("$hour", SqliteType.Text);
+                    var pPwr = cmd.Parameters.Add("$pwr", SqliteType.Real);
+                    var pAvg = cmd.Parameters.Add("$avg", SqliteType.Real);
+                    var pMax = cmd.Parameters.Add("$max", SqliteType.Real);
+                    var pMin = cmd.Parameters.Add("$min", SqliteType.Real);
+                    var pSec = cmd.Parameters.Add("$sec", SqliteType.Real);
+                    var pAlerts = cmd.Parameters.Add("$alerts", SqliteType.Integer);
+                    var pUpd = cmd.Parameters.Add("$upd", SqliteType.Text);
+                    foreach (HourlySummary h in hours)
+                    {
+                        pHour.Value = h.Hour;
+                        pPwr.Value = h.AvgPower;
+                        pAvg.Value = h.AvgDbfs;
+                        pMax.Value = h.MaxDbfs;
+                        pMin.Value = h.MinDbfs;
+                        pSec.Value = h.SampleSeconds;
+                        pAlerts.Value = h.AlertCount;
+                        pUpd.Value = h.UpdatedUtc;
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+
+                // Prune: keep 48 h of minute buckets, 30 days of hourly rows, 365 days of daily rows.
                 using (SqliteCommand prune = _connection.CreateCommand())
                 {
                     prune.Transaction = tx;
-                    prune.CommandText = "DELETE FROM volume_buckets WHERE bucket_start_utc < $cutoff; DELETE FROM daily_stats WHERE day < $dayCutoff;";
+                    prune.CommandText = "DELETE FROM volume_buckets WHERE bucket_start_utc < $cutoff; DELETE FROM hourly_stats WHERE hour < $hourCutoff; DELETE FROM daily_stats WHERE day < $dayCutoff;";
                     prune.Parameters.AddWithValue("$cutoff", utcNow.AddHours(-48).ToString("O", CultureInfo.InvariantCulture));
+                    prune.Parameters.AddWithValue("$hourCutoff", utcNow.ToLocalTime().AddDays(-30).ToString("yyyy-MM-dd HH:00", CultureInfo.InvariantCulture));
                     prune.Parameters.AddWithValue("$dayCutoff", utcNow.ToLocalTime().Date.AddDays(-365).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
                     prune.ExecuteNonQuery();
                 }
@@ -289,6 +341,45 @@ public sealed class DatabaseService : IDisposable
                         ThresholdDbfs = r.GetDouble(4),
                         Mode = r.GetString(5),
                         AboveSeconds = r.GetDouble(6),
+                    });
+                }
+            }
+            catch { }
+        }
+        return list;
+    }
+
+    /// <summary>Hourly rows saved on or after the given local hour, newest first.</summary>
+    public List<HourlySummary> LoadHourlySummaries(DateTime sinceLocal)
+    {
+        var list = new List<HourlySummary>();
+        lock (_sync)
+        {
+            if (_disposed || _connection == null) return list;
+            try
+            {
+                using SqliteCommand cmd = _connection.CreateCommand();
+                cmd.CommandText = """
+                    SELECT hour, avg_power, avg_dbfs, max_dbfs, min_dbfs, sample_seconds, alert_count, updated_utc
+                    FROM hourly_stats WHERE hour >= $since ORDER BY hour DESC;
+                    """;
+                cmd.Parameters.AddWithValue("$since", sinceLocal.ToString("yyyy-MM-dd HH:00", CultureInfo.InvariantCulture));
+                using SqliteDataReader r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    string hour = r.GetString(0);
+                    if (!DateTime.TryParseExact(hour, "yyyy-MM-dd HH:00", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime start)) continue;
+                    list.Add(new HourlySummary
+                    {
+                        Hour = hour,
+                        HourStartLocal = start,
+                        AvgPower = r.GetDouble(1),
+                        AvgDbfs = r.GetDouble(2),
+                        MaxDbfs = r.GetDouble(3),
+                        MinDbfs = r.GetDouble(4),
+                        SampleSeconds = r.GetDouble(5),
+                        AlertCount = r.GetInt32(6),
+                        UpdatedUtc = r.GetString(7),
                     });
                 }
             }

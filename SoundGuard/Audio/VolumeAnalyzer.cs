@@ -57,6 +57,8 @@ public sealed class VolumeAnalyzer
     private double _displayPeakDbfs = DbfsFloor;
     private double _aboveRunSeconds;
     private double _loudRunSeconds;
+    private double _bucketMaxDbfs = DbfsFloor;
+    private double _bucketMinDbfs = 0;
 
     // One-second buckets in memory (rolling 1-hour window) and the drain queue for history.
     private DateTime _bucketStart;
@@ -151,7 +153,7 @@ public sealed class VolumeAnalyzer
             {
                 if (_bucketSeconds > 0)
                 {
-                    var bucket = new SecondBucket(_bucketStart, _bucketPowerDt / _bucketSeconds, _bucketSeconds);
+                    var bucket = new SecondBucket(_bucketStart, _bucketPowerDt / _bucketSeconds, _bucketSeconds, _bucketMaxDbfs, _bucketMinDbfs);
                     _secondsWindow.Add(bucket);
                     _completedSeconds.Add(bucket);
                     DateTime cutoff = bucket.StartLocal - TimeSpan.FromSeconds(WindowSeconds);
@@ -162,9 +164,13 @@ public sealed class VolumeAnalyzer
                 _bucketStart = secStart;
                 _bucketPowerDt = 0;
                 _bucketSeconds = 0;
+                _bucketMaxDbfs = DbfsFloor;
+                _bucketMinDbfs = 0;
             }
             _bucketPowerDt += power * dt;
             _bucketSeconds += dt;
+            if (liveDbfs > _bucketMaxDbfs) _bucketMaxDbfs = liveDbfs;
+            if (liveDbfs < _bucketMinDbfs) _bucketMinDbfs = liveDbfs;
 
             // Detection: compare detection dBFS with the threshold dBFS.
             double threshold = ThresholdLocked(nowLocal);
@@ -303,6 +309,8 @@ public sealed class VolumeAnalyzer
         _bucketStart = default;
         _bucketPowerDt = 0;
         _bucketSeconds = 0;
+        _bucketMaxDbfs = DbfsFloor;
+        _bucketMinDbfs = 0;
     }
 
     /// <summary>Restore today's counters from the daily_stats row saved earlier today.</summary>

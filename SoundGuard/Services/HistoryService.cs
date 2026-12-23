@@ -1,20 +1,35 @@
+using System.Globalization;
+using SoundGuard.Audio;
 using SoundGuard.Data;
 using SoundGuard.Models;
 
 namespace SoundGuard.Services;
 
 /// <summary>
-/// In-memory rolling history for the chart plus batched SQLite writes.
-/// One-second buckets feed the 1h chart; one-minute buckets feed 6h / 24h and SQLite.
+/// In-memory rolling history for the chart, hourly statistics for the History page
+/// and batched SQLite writes. One-second buckets feed the 1h chart and the hourly rows;
+/// one-minute buckets feed 6h / 24h and SQLite.
 /// </summary>
 public sealed class HistoryService : IDisposable
 {
+    private sealed class HourEntry
+    {
+        public DateTime Hour;
+        public double PowerDt;
+        public double Seconds;
+        public double? MaxDbfs;
+        public double? MinDbfs;
+        public int Alerts;
+    }
+
     private readonly DatabaseService _db;
     private readonly object _queueSync = new();
     private readonly List<SecondBucket> _seconds = new();      // last hour
     private readonly List<MinuteBucket> _minutes = new();      // last 25 hours (prefilled from SQLite)
     private readonly List<MinuteBucket> _pendingMinutes = new();
     private readonly List<AlertRecord> _pendingAlerts = new();
+    private readonly Dictionary<DateTime, HourEntry> _hours = new();
+    private readonly HashSet<DateTime> _dirtyHours = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
 
     private DateTime _minuteStartLocal;
@@ -39,6 +54,27 @@ public sealed class HistoryService : IDisposable
             }
         }
         catch { }
+
+        try
+        {
+            // Seed the current hour so averages, max/min and alert count continue after a restart.
+            DateTime hourStart = FloorHour(nowLocal);
+            string key = HourKey(hourStart);
+            HourlySummary? current = _db.LoadHourlySummaries(hourStart).FirstOrDefault(h => h.Hour == key);
+            if (current != null)
+            {
+                _hours[hourStart] = new HourEntry
+                {
+                    Hour = hourStart,
+                    PowerDt = Math.Max(0, current.AvgPower) * current.SampleSeconds,
+                    Seconds = Math.Max(0, current.SampleSeconds),
+                    MaxDbfs = current.SampleSeconds > 0 ? current.MaxDbfs : null,
+                    MinDbfs = current.SampleSeconds > 0 ? current.MinDbfs : null,
+                    Alerts = Math.Max(0, current.AlertCount),
+                };
+            }
+        }
+        catch { }
     }
 
     public DailySummary? GetTodayRow() =>
@@ -50,9 +86,36 @@ public sealed class HistoryService : IDisposable
         return recent.Count > 0 ? recent[0].TimestampLocal : null;
     }
 
-    public List<DailySummary> LoadDailySummaries(int days) => _db.LoadDailySummaries(days);
+    /// <summary>Hourly rows (newest first) for the History page: average, max, min and alert count per hour.
+    /// Saved rows are merged with the live in-memory hours. Called on the UI thread.</summary>
+    public List<HourlySummary> GetHourlySummaries(int days)
+    {
+        DateTime today = DateTime.Today;
+        DateTime since = today.AddDays(-(Math.Max(1, days) - 1));
+        var map = new Dictionary<DateTime, HourlySummary>();
 
-    public List<AlertRecord> LoadRecentAlerts(int count) => _db.LoadRecentAlerts(count);
+        try
+        {
+            foreach (HourlySummary row in _db.LoadHourlySummaries(since))
+            {
+                if (TryParseHour(row.Hour, out DateTime start)) map[start] = row;
+            }
+        }
+        catch { }
+
+        lock (_queueSync)
+        {
+            foreach (KeyValuePair<DateTime, HourEntry> kv in _hours)
+            {
+                if (kv.Key < since) continue;
+                HourEntry e = kv.Value;
+                if (e.Seconds <= 0 && e.Alerts == 0) continue;
+                map[kv.Key] = ToSummary(e);
+            }
+        }
+
+        return map.Values.OrderByDescending(h => h.HourStartLocal).ToList();
+    }
 
     /// <summary>Add finalized one-second buckets (called on the UI thread).</summary>
     public void AddSeconds(IReadOnlyList<SecondBucket> buckets)
@@ -61,10 +124,26 @@ public sealed class HistoryService : IDisposable
 
         DateTime newest = buckets[^1].StartLocal;
         DateTime cutoff1h = newest - TimeSpan.FromSeconds(3600);
+        DateTime hourCutoff = FloorHour(newest).AddHours(-48);
 
         foreach (SecondBucket b in buckets)
         {
             _seconds.Add(b);
+
+            // Hourly statistics.
+            DateTime hourStart = FloorHour(b.StartLocal);
+            HourEntry entry = GetOrCreateHour(hourStart);
+            entry.PowerDt += b.Power * b.Seconds;
+            entry.Seconds += b.Seconds;
+            if (b.Seconds > 0)
+            {
+                entry.MaxDbfs = entry.MaxDbfs.HasValue ? Math.Max(entry.MaxDbfs.Value, b.MaxDbfs) : b.MaxDbfs;
+                entry.MinDbfs = entry.MinDbfs.HasValue ? Math.Min(entry.MinDbfs.Value, b.MinDbfs) : b.MinDbfs;
+            }
+            lock (_queueSync)
+            {
+                _dirtyHours.Add(hourStart);
+            }
 
             DateTime minuteStart = new(b.StartLocal.Year, b.StartLocal.Month, b.StartLocal.Day,
                 b.StartLocal.Hour, b.StartLocal.Minute, 0, b.StartLocal.Kind);
@@ -85,7 +164,55 @@ public sealed class HistoryService : IDisposable
         int remove = 0;
         while (remove < _seconds.Count && _seconds[remove].StartLocal < cutoff1h) remove++;
         if (remove > 200) _seconds.RemoveRange(0, remove);
+
+        // Drop old in-memory hours (kept in SQLite for the History page).
+        var old = _hours.Keys.Where(k => k < hourCutoff).ToList();
+        foreach (DateTime k in old)
+        {
+            bool dirty;
+            lock (_queueSync)
+            {
+                dirty = _dirtyHours.Contains(k);
+            }
+            if (!dirty) _hours.Remove(k);
+        }
     }
+
+    private HourEntry GetOrCreateHour(DateTime hourStart)
+    {
+        if (!_hours.TryGetValue(hourStart, out HourEntry? entry))
+        {
+            entry = new HourEntry { Hour = hourStart };
+            _hours[hourStart] = entry;
+        }
+        return entry;
+    }
+
+    private static HourlySummary ToSummary(HourEntry e)
+    {
+        double avgPower = e.Seconds > 0 ? e.PowerDt / e.Seconds : 0;
+        return new HourlySummary
+        {
+            Hour = HourKey(e.Hour),
+            HourStartLocal = e.Hour,
+            AvgPower = avgPower,
+            AvgDbfs = e.Seconds > 0 ? VolumeAnalyzer.PowerToDbfs(avgPower) : -100,
+            MaxDbfs = e.MaxDbfs ?? -100,
+            MinDbfs = e.MinDbfs ?? -100,
+            SampleSeconds = e.Seconds,
+            AlertCount = e.Alerts,
+            UpdatedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+        };
+    }
+
+    private static DateTime FloorHour(DateTime t) =>
+        new(t.Year, t.Month, t.Day, t.Hour, 0, 0, t.Kind);
+
+    private static string HourKey(DateTime hourStart) =>
+        hourStart.ToString("yyyy-MM-dd HH:00", CultureInfo.InvariantCulture);
+
+    private static bool TryParseHour(string text, out DateTime value) =>
+        DateTime.TryParseExact(text, "yyyy-MM-dd HH:00", CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
 
     private void FinalizeMinuteLocked()
     {
@@ -110,6 +237,14 @@ public sealed class HistoryService : IDisposable
         lock (_queueSync)
         {
             _pendingAlerts.Add(alert);
+            DateTime hourStart = FloorHour(alert.TimestampLocal);
+            if (!_hours.TryGetValue(hourStart, out HourEntry? entry))
+            {
+                entry = new HourEntry { Hour = hourStart };
+                _hours[hourStart] = entry;
+            }
+            entry.Alerts++;
+            _dirtyHours.Add(hourStart);
         }
     }
 
@@ -186,12 +321,21 @@ public sealed class HistoryService : IDisposable
 
         List<MinuteBucket> minutes;
         List<AlertRecord> alerts;
+        var hours = new List<HourlySummary>();
         lock (_queueSync)
         {
             minutes = new List<MinuteBucket>(_pendingMinutes);
             _pendingMinutes.Clear();
             alerts = new List<AlertRecord>(_pendingAlerts);
             _pendingAlerts.Clear();
+            if (_dirtyHours.Count > 0)
+            {
+                foreach (DateTime h in _dirtyHours)
+                {
+                    if (_hours.TryGetValue(h, out HourEntry? e)) hours.Add(ToSummary(e));
+                }
+                _dirtyHours.Clear();
+            }
         }
 
         DailySummary? dailyCopy = null;
@@ -211,18 +355,19 @@ public sealed class HistoryService : IDisposable
             };
         }
 
-        if (dailyCopy == null && minutes.Count == 0 && alerts.Count == 0) return;
+        if (dailyCopy == null && minutes.Count == 0 && alerts.Count == 0 && hours.Count == 0) return;
 
         DateTime utcNow = DateTime.UtcNow;
-        _lastFlush = FlushCoreAsync(dailyCopy, minutes, alerts, utcNow);
+        _lastFlush = FlushCoreAsync(dailyCopy, minutes, alerts, hours, utcNow);
     }
 
-    private async Task FlushCoreAsync(DailySummary? daily, List<MinuteBucket> minutes, List<AlertRecord> alerts, DateTime utcNow)
+    private async Task FlushCoreAsync(DailySummary? daily, List<MinuteBucket> minutes, List<AlertRecord> alerts,
+        List<HourlySummary> hours, DateTime utcNow)
     {
         await _flushGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await Task.Run(() => _db.FlushBatch(daily, minutes, alerts, utcNow)).ConfigureAwait(false);
+            await Task.Run(() => _db.FlushBatch(daily, minutes, alerts, hours, utcNow)).ConfigureAwait(false);
         }
         catch { }
         finally

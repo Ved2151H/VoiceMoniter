@@ -9,6 +9,7 @@ public sealed class MicrophonePreference
 public sealed class ApplicationSettings
 {
     public double[] SustainedChoices { get; } = { 0.5, 1.0, 2.0, 3.0 };
+    public const int BeepSoundCount = 5;
 
     public int SchemaVersion { get; set; } = 1;
     public MicrophonePreference Microphone { get; set; } = new();
@@ -18,8 +19,10 @@ public sealed class ApplicationSettings
     public double AutoMarginDb { get; set; } = 13;
     public double SustainedSeconds { get; set; } = 0.5;
     public bool ShowNotifications { get; set; } = true;
+    public int BeepSoundIndex { get; set; } = 0;
+    public int BeepVolumePercent { get; set; } = 70;
     public int AlertDurationSeconds { get; set; } = 5;
-    public int CooldownSeconds { get; set; } = 30;
+    public int CooldownSeconds { get; set; } = 10;
     public bool LaunchAtStartup { get; set; } = false;
     public bool StartMonitoringAutomatically { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
@@ -36,8 +39,11 @@ public sealed class ApplicationSettings
         ManualThresholdDbfs = Clamp(ManualThresholdDbfs, -60, 0, -18);
         AutoMarginDb = Clamp(AutoMarginDb, 5, 30, 13);
         SustainedSeconds = Nearest(SustainedSeconds, new[] { 0.5, 1.0, 2.0, 3.0 }, 0.5);
-        if (AlertDurationSeconds is not (3 or 5 or 8)) AlertDurationSeconds = 5;
-        if (CooldownSeconds is not (10 or 30 or 120)) CooldownSeconds = 30;
+        // Alert duration: 1 to 5 seconds. Cooldown: 5 s, 10 s, 1 min, 2 min, 5 min.
+        AlertDurationSeconds = Math.Clamp(AlertDurationSeconds, 1, 5);
+        CooldownSeconds = NearestInt(CooldownSeconds, new[] { 5, 10, 60, 120, 300 }, 10);
+        BeepSoundIndex = Math.Clamp(BeepSoundIndex, 0, BeepSoundCount - 1);
+        BeepVolumePercent = Math.Clamp(BeepVolumePercent, 0, 100);
     }
 
     public ApplicationSettings Clone()
@@ -55,6 +61,23 @@ public sealed class ApplicationSettings
     {
         if (double.IsNaN(value) || double.IsInfinity(value)) return fallback;
         return Math.Clamp(value, min, max);
+    }
+
+    private static int NearestInt(int value, int[] choices, int fallback)
+    {
+        if (value <= 0) return fallback;
+        int best = choices[0];
+        int bestDiff = int.MaxValue;
+        foreach (int c in choices)
+        {
+            int diff = Math.Abs(c - value);
+            if (diff < bestDiff)
+            {
+                bestDiff = diff;
+                best = c;
+            }
+        }
+        return best;
     }
 
     private static double Nearest(double value, double[] choices, double fallback)
