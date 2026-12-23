@@ -285,7 +285,7 @@
         </Setter>
     </Style>
     <Style x:Key="DarkSliderStyle" TargetType="Slider">
-        <Setter Property="Height" Value="22"/>
+        <Setter Property="Height" Value="18"/>
         <Setter Property="Width" Value="190"/>
         <Setter Property="IsMoveToPointEnabled" Value="True"/>
         <Setter Property="IsSnapToTickEnabled" Value="True"/>
@@ -379,7 +379,7 @@
                                           Content="{TemplateBinding SelectionBoxItem}"
                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                           ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
-                                          Margin="12,7,30,7" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                          Margin="12,3,30,3" VerticalAlignment="Center" HorizontalAlignment="Left"
                                           RecognizesAccessKey="True">
                             <ContentPresenter.Resources>
                                 <Style TargetType="TextBlock">

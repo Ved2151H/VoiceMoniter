@@ -68,13 +68,23 @@ public sealed class AlertService : IDisposable
         if (_disposed) return;
         try
         {
-            _window ??= new AlertWindow();
+            if (_window == null)
+            {
+                _window = new AlertWindow();
+                _window.LoudSecondTick += PlayConfiguredBeep;
+            }
             _window.ShowAlert(durationSeconds);
             _window.SetLoudSeconds(_loudSeconds);
         }
         catch { }
 
         // Short beep runs asynchronously on a worker thread; alert timing is not touched.
+        PlayConfiguredBeep();
+    }
+
+    /// <summary>Plays the selected beep with the selected volume (also used for each counter second).</summary>
+    private void PlayConfiguredBeep()
+    {
         ApplicationSettings settings = _settingsProvider();
         AlertBeep.Play(settings.BeepSoundIndex, settings.BeepVolumePercent);
     }

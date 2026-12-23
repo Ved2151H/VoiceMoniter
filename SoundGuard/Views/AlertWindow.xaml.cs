@@ -27,6 +27,9 @@ public partial class AlertWindow : Window
     private int _durationSeconds = 5;
     private int _shownLoudSeconds = -1;
 
+    /// <summary>Raised each time the loud-seconds counter moves up by one whole second.</summary>
+    public event Action? LoudSecondTick;
+
     public AlertWindow()
     {
         InitializeComponent();
@@ -134,8 +137,15 @@ public partial class AlertWindow : Window
 
         int whole = (int)Math.Floor(value);
         if (whole == _shownLoudSeconds) return;
+        bool ticked = _shownLoudSeconds >= 0 && whole == _shownLoudSeconds + 1;
         _shownLoudSeconds = whole;
         LoudForText.Text = $"High for {whole} s";
+
+        // A short sound on every second the counter increases while the voice stays loud.
+        if (ticked && _holding && !_hiding && IsVisible)
+        {
+            try { LoudSecondTick?.Invoke(); } catch { }
+        }
     }
 
     private void Dismiss_Click(object sender, RoutedEventArgs e)
