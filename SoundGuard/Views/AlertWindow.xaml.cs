@@ -1,15 +1,14 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace SoundGuard.Views;
 
 /// <summary>
 /// Separate topmost overlay window. It never takes focus (WS_EX_NOACTIVATE + WM_MOUSEACTIVATE=MA_NOACTIVATE),
-/// is shown at the bottom-right corner of the monitor that contains the mouse cursor, fades and slides in, and dismisses itself.
+/// is shown at the bottom-right corner of the monitor that contains the mouse cursor,
+/// appears at once at full opacity with no animation, and dismisses itself.
 /// </summary>
 public partial class AlertWindow : Window
 {
@@ -18,10 +17,8 @@ public partial class AlertWindow : Window
     private const int WsExNoActivate = 0x08000000;
     private const int WmMouseActivate = 0x0021;
     private const int MaNoActivate = 3;
-    private const double FadeMs = 190;
 
     private readonly DispatcherTimer _timer;
-    private bool _hiding;
     private bool _holding;      // true while the voice is still above the limit: the auto-dismiss timer waits
     private bool _loud;
     private int _durationSeconds = 5;
@@ -37,7 +34,7 @@ public partial class AlertWindow : Window
         _timer.Tick += (_, _) =>
         {
             _timer.Stop();
-            HideAnimated();
+            HideNow();
         };
         SourceInitialized += OnSourceInitialized;
     }
@@ -69,39 +66,18 @@ public partial class AlertWindow : Window
         _holding = false;
         _loud = false;
 
-        BeginAnimation(OpacityProperty, null);
-        Slide.BeginAnimation(TranslateTransform.YProperty, null);
-        _hiding = false;
-
-        bool needsEntrance = !IsVisible || Opacity < 0.01;
         _shownLoudSeconds = -1;
         LoudForText.Text = "High for 0 s";
+        // No animation: the card appears at full opacity at once, in sync with the alert sound.
+        Opacity = 1;
         if (!IsVisible)
         {
-            Opacity = 0;
-            Slide.Y = 10;
             Show();
-            UpdateLayout();
-            PositionOnCursorScreen();
         }
-        else if (needsEntrance)
-        {
-            Opacity = 0;
-            Slide.Y = 10;
-            PositionOnCursorScreen();
-        }
+        UpdateLayout();
+        PositionOnCursorScreen();
 
         Topmost = true;
-
-        if (needsEntrance)
-        {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(FadeMs)) { EasingFunction = ease };
-            var slideIn = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(FadeMs)) { EasingFunction = ease };
-            BeginAnimation(OpacityProperty, fadeIn);
-            Slide.BeginAnimation(TranslateTransform.YProperty, slideIn);
-        }
-
         _timer.Start();
     }
 
@@ -126,7 +102,7 @@ public partial class AlertWindow : Window
             else if (_holding)
             {
                 _holding = false;
-                if (IsVisible && !_hiding)
+                if (IsVisible)
                 {
                     // Loud sound ended: hide after the normal alert duration counted from now.
                     _timer.Interval = TimeSpan.FromSeconds(_durationSeconds);
@@ -142,7 +118,7 @@ public partial class AlertWindow : Window
         LoudForText.Text = $"High for {whole} s";
 
         // A short sound on every second the counter increases while the voice stays loud.
-        if (ticked && _holding && !_hiding && IsVisible)
+        if (ticked && _holding && IsVisible)
         {
             try { LoudSecondTick?.Invoke(); } catch { }
         }
@@ -152,34 +128,15 @@ public partial class AlertWindow : Window
     {
         _timer.Stop();
         _holding = false;
-        HideAnimated();
+        HideNow();
     }
 
-    private void HideAnimated()
+    /// <summary>Hides the card at once. There is no fade-out animation.</summary>
+    private void HideNow()
     {
-        if (!IsVisible)
-        {
-            _timer.Stop();
-            return;
-        }
-        if (_hiding) return;
-        _hiding = true;
-
-        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-        var fadeOut = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
-        var slideOut = new DoubleAnimation(Slide.Y, 10, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
-        fadeOut.Completed += (_, _) =>
-        {
-            if (!_hiding) return;
-            _hiding = false;
-            BeginAnimation(OpacityProperty, null);
-            Slide.BeginAnimation(TranslateTransform.YProperty, null);
-            Opacity = 1;
-            Slide.Y = 0;
-            Hide();
-        };
-        BeginAnimation(OpacityProperty, fadeOut);
-        Slide.BeginAnimation(TranslateTransform.YProperty, slideOut);
+        _timer.Stop();
+        if (!IsVisible) return;
+        Hide();
     }
 
     /// <summary>Called on exit: stop timers and close the window.</summary>

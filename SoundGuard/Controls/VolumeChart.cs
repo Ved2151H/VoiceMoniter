@@ -24,21 +24,20 @@ public sealed class VolumeChart : FrameworkElement
     private static readonly Brush TextBrush = Freeze("#E9E9F2");
     private static readonly Brush AccentBrush = Freeze("#B9BEC9");
     private static readonly Brush GridBrush = Freeze("#10FFFFFF");
-    private static readonly Brush AreaBrush = Freeze("#22B9BEC9");
+    private static readonly Brush BarBrush = Freeze("#CCB9BEC9");
     private static readonly Brush ThresholdBrush = Freeze("#C9C9D8");
     private static readonly Brush TooltipBrush = Freeze("#121315");
     private static readonly Brush TooltipBorderBrush = Freeze("#26FFFFFF");
     private static readonly Typeface TextTypeface = new("Segoe UI");
 
     private static readonly Pen GridPen = FreezePen(new Pen(GridBrush, 1));
-    private static readonly Pen LinePen = MakePen(AccentBrush, 2);
     private static readonly Pen ThresholdPen = MakeDashedPen(ThresholdBrush, 1, 7, 6);
     private static readonly Pen DotPen = MakePen(Brushes.White, 2);
     private static readonly Pen TooltipBorderPen = FreezePen(new Pen(TooltipBorderBrush, 1));
 
     private IReadOnlyList<ChartPoint?> _points = Array.Empty<ChartPoint?>();
     private double _thresholdDbfs = -18;
-    private int _rangeHours = 1;
+    private int _rangeSeconds = 3600;
     private int _hoverIndex = -1;
     private bool _hasData;
 
@@ -48,11 +47,11 @@ public sealed class VolumeChart : FrameworkElement
         SnapsToDevicePixels = true;
     }
 
-    public void SetData(IReadOnlyList<ChartPoint?> points, double thresholdDbfs, int rangeHours)
+    public void SetData(IReadOnlyList<ChartPoint?> points, double thresholdDbfs, int rangeSeconds)
     {
         _points = points;
         _thresholdDbfs = thresholdDbfs;
-        _rangeHours = rangeHours is 1 or 6 or 24 ? rangeHours : 1;
+        _rangeSeconds = rangeSeconds is 60 or 300 or 600 or 3600 or 21600 or 86400 ? rangeSeconds : 3600;
         _hoverIndex = -1;
         bool any = false;
         for (int i = 0; i < points.Count; i++)
@@ -131,69 +130,36 @@ public sealed class VolumeChart : FrameworkElement
             return TopMargin + (MaxDisplay - value) / (MaxDisplay - MinDisplay) * plotHeight;
         }
 
+        // Waveform: one vertical bar per sample, from the baseline up to its level.
         if (_hasData)
         {
-            var lineGeometry = new StreamGeometry();
-            var areaGeometry = new StreamGeometry();
             double baseline = TopMargin + plotHeight;
             int count = _points.Count;
-
-            using (StreamGeometryContext lineCtx = lineGeometry.Open())
-            using (StreamGeometryContext areaCtx = areaGeometry.Open())
+            double slot = plotWidth / Math.Max(1, count);
+            double barWidth = Math.Clamp(slot * 0.55, 1.0, 8.0);
+            for (int i = 0; i < count; i++)
             {
-                int i = 0;
-                while (i < count)
-                {
-                    if (_points[i] == null)
-                    {
-                        i++;
-                        continue;
-                    }
-
-                    int segStart = i;
-                    int segEnd = i;
-                    while (segEnd + 1 < count && _points[segEnd + 1] != null) segEnd++;
-
-                    ChartPoint first = _points[segStart]!.Value;
-                    double firstX = MapX(first.Time);
-                    double firstY = MapY(first.Dbfs!.Value);
-
-                    areaCtx.BeginFigure(new Point(firstX, baseline), isFilled: true, isClosed: true);
-                    for (int k = segStart; k <= segEnd; k++)
-                    {
-                        ChartPoint p = _points[k]!.Value;
-                        areaCtx.LineTo(new Point(MapX(p.Time), MapY(p.Dbfs!.Value)), isStroked: false, isSmoothJoin: false);
-                    }
-                    ChartPoint last = _points[segEnd]!.Value;
-                    areaCtx.LineTo(new Point(MapX(last.Time), baseline), isStroked: false, isSmoothJoin: false);
-
-                    lineCtx.BeginFigure(new Point(firstX, firstY), isFilled: false, isClosed: false);
-                    for (int k = segStart + 1; k <= segEnd; k++)
-                    {
-                        ChartPoint p = _points[k]!.Value;
-                        lineCtx.LineTo(new Point(MapX(p.Time), MapY(p.Dbfs!.Value)), isStroked: true, isSmoothJoin: true);
-                    }
-
-                    i = segEnd + 1;
-                }
+                if (_points[i] is not { } p) continue;
+                double x = MapX(p.Time);
+                double y = MapY(p.Dbfs!.Value);
+                double barHeight = baseline - y;
+                if (barHeight < 1.0) barHeight = 1.0;
+                var bar = new Rect(x - barWidth / 2.0, baseline - barHeight, barWidth, barHeight);
+                dc.DrawRoundedRectangle(BarBrush, null, bar, Math.Min(barWidth / 2.0, 1.5), Math.Min(barWidth / 2.0, 1.5));
             }
-
-            lineGeometry.Freeze();
-            areaGeometry.Freeze();
-            dc.DrawGeometry(AreaBrush, null, areaGeometry);
-            dc.DrawGeometry(null, LinePen, lineGeometry);
         }
 
         // Threshold line (dashed).
         double thresholdY = MapY(_thresholdDbfs);
         dc.DrawLine(ThresholdPen, new Point(LeftMargin, thresholdY), new Point(LeftMargin + plotWidth, thresholdY));
 
-        // X labels (5 across the range).
+        // X labels (5 across the range). Short ranges show seconds too.
+        string timeFormat = _rangeSeconds < 3600 ? "HH:mm:ss" : "HH:mm";
         for (int i = 0; i <= 4; i++)
         {
             DateTime t = start.AddSeconds(totalSeconds * i / 4.0);
             var label = new FormattedText(
-                t.ToString("HH:mm", CultureInfo.InvariantCulture),
+                t.ToString(timeFormat, CultureInfo.InvariantCulture),
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
                 TextTypeface,
@@ -232,7 +198,7 @@ public sealed class VolumeChart : FrameworkElement
     /// </summary>
     private (DateTime Start, double TotalSeconds) GetRange()
     {
-        double total = _rangeHours * 3600.0;
+        double total = _rangeSeconds;
         if (_points.Count > 0)
         {
             double bucketSeconds = total / _points.Count;

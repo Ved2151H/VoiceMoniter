@@ -9,7 +9,7 @@
             <Setter Property="FontSize" Value="27"/>
             <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="Margin" Value="0,0,0,1"/>
+            <Setter Property="Margin" Value="0"/>
         </Style>
         <!-- H2: component heading (smaller than H1) -->
         <Style x:Key="GroupTitleStyle" TargetType="TextBlock">
@@ -22,13 +22,13 @@
         <Style x:Key="SectionPanelStyle" TargetType="Border">
             <Setter Property="Background" Value="#0B0B0D"/>
             <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="12,4"/>
-            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Padding" Value="12,3"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
         </Style>
         <Style x:Key="RowStyle" TargetType="Border">
             <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
-            <Setter Property="Padding" Value="0,0"/>
+            <Setter Property="Padding" Value="0,0,0,2"/>
         </Style>
         <Style x:Key="LastRowStyle" TargetType="Border" BasedOn="{StaticResource RowStyle}">
             <Setter Property="BorderThickness" Value="0"/>
@@ -178,7 +178,7 @@
                                     <TextBlock Grid.Column="1" Style="{StaticResource SliderValueStyle}" Text="{Binding ManualLimitText}"/>
                                     <Slider Grid.Column="2" Style="{StaticResource DarkSliderStyle}" Width="240"
                                             HorizontalAlignment="Right"
-                                            Minimum="40" Maximum="100" SmallChange="1" LargeChange="5"
+                                            Minimum="10" Maximum="99" SmallChange="1" LargeChange="5"
                                             Value="{Binding ManualLimitDisplay, Mode=TwoWay}" IsEnabled="{Binding IsManualThresholdEnabled}"
                                             AutomationProperties.Name="Manual limit in decibels"/>
                                 </Grid>

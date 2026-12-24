@@ -249,20 +249,33 @@ public sealed class HistoryService : IDisposable
     }
 
     /// <summary>
-    /// Chart data for 1h (5 s buckets), 6h (1 min buckets) or 24h (5 min buckets).
+    /// Chart data by range in seconds: 1 min (1 s buckets), 5 min (5 s), 10 min (5 s),
+    /// 1h (5 s), 6h (1 min) or 24h (5 min).
     /// Null entries mark periods with no monitoring. Called on the UI thread.
     /// </summary>
-    public IReadOnlyList<ChartPoint?> GetChartPoints(int rangeHours, DateTime nowLocal)
+    public IReadOnlyList<ChartPoint?> GetChartPoints(int rangeSeconds, DateTime nowLocal)
     {
         int bucketSeconds;
         int count;
-        switch (rangeHours)
+        switch (rangeSeconds)
         {
-            case 6:
+            case 60:
+                bucketSeconds = 1;
+                count = 60;
+                break;
+            case 300:
+                bucketSeconds = 5;
+                count = 60;
+                break;
+            case 600:
+                bucketSeconds = 5;
+                count = 120;
+                break;
+            case 21600:
                 bucketSeconds = 60;
                 count = 360;
                 break;
-            case 24:
+            case 86400:
                 bucketSeconds = 300;
                 count = 288;
                 break;
@@ -277,7 +290,7 @@ public sealed class HistoryService : IDisposable
         var sum = new double[count];
         var seconds = new double[count];
 
-        if (rangeHours <= 1)
+        if (rangeSeconds <= 3600)
         {
             foreach (SecondBucket b in _seconds)
             {

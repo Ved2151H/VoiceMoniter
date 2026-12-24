@@ -71,8 +71,11 @@ public partial class DashboardView : UserControl
         if (_vm == null) return;
         RadioButton target = _vm.ChartRange switch
         {
-            6 => Range6,
-            24 => Range24,
+            60 => Range1m,
+            300 => Range5m,
+            600 => Range10m,
+            21600 => Range6,
+            86400 => Range24,
             _ => Range1,
         };
         if (target.IsChecked != true) target.IsChecked = true;
@@ -82,8 +85,8 @@ public partial class DashboardView : UserControl
     {
         if (!IsLoaded || _vm == null) return;
         if (sender is not RadioButton rb || rb.IsChecked != true) return;
-        int hours = rb == Range6 ? 6 : rb == Range24 ? 24 : 1;
-        if (_vm.ChartRange != hours) _vm.ChartRange = hours;
+        int seconds = rb.Tag is string tag && int.TryParse(tag, out int parsed) ? parsed : 3600;
+        if (_vm.ChartRange != seconds) _vm.ChartRange = seconds;
         RefreshChart(force: true);
     }
 

@@ -18,6 +18,25 @@ public sealed class AlertService : IDisposable
     public AlertService(Func<ApplicationSettings> settingsProvider)
     {
         _settingsProvider = settingsProvider;
+        try
+        {
+            // Create the alert window and the first beep in advance so the first alert is not delayed.
+            ApplicationSettings settings = settingsProvider();
+            AlertBeep.Prepare(settings.BeepSoundIndex, settings.BeepVolumePercent);
+            _window = new AlertWindow();
+            _window.LoudSecondTick += PlayConfiguredBeep;
+        }
+        catch
+        {
+            // Fall back to creating them on first show.
+        }
+    }
+
+    /// <summary>Builds the beep WAV now, after the sound or volume setting changes.</summary>
+    public void PrepareBeep()
+    {
+        ApplicationSettings settings = _settingsProvider();
+        AlertBeep.Prepare(settings.BeepSoundIndex, settings.BeepVolumePercent);
     }
 
     /// <summary>Local time of the last alert that was shown (also restored from SQLite at startup).</summary>
@@ -73,12 +92,13 @@ public sealed class AlertService : IDisposable
                 _window = new AlertWindow();
                 _window.LoudSecondTick += PlayConfiguredBeep;
             }
+            // The alert appears with no fade-in, then the cached beep starts at once.
             _window.ShowAlert(durationSeconds);
             _window.SetLoudSeconds(_loudSeconds);
         }
         catch { }
 
-        // Short beep runs asynchronously on a worker thread; alert timing is not touched.
+        // Starts the sound in this same call (no worker thread), so alert and sound are in sync.
         PlayConfiguredBeep();
     }
 

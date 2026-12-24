@@ -11,18 +11,26 @@ public static class StartupService
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "SoundGuard";
 
-    /// <summary>The command line that starts this build of SoundGuard.</summary>
+    /// <summary>Argument added to the startup command so the app starts minimized.</summary>
+    public const string MinimizedArgument = "--minimized";
+
+    /// <summary>The command line that starts this build of SoundGuard when Windows opens.</summary>
     public static string GetCommandLine()
     {
         string? exe = Environment.ProcessPath;
         string dll = Assembly.GetEntryAssembly()?.Location ?? "";
+        string command;
         if (!string.IsNullOrEmpty(exe) &&
             Path.GetFileName(exe).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrEmpty(dll))
         {
-            return $"\"{exe}\" \"{dll}\"";
+            command = $"\"{exe}\" \"{dll}\"";
         }
-        return exe != null ? $"\"{exe}\"" : "";
+        else
+        {
+            command = exe != null ? $"\"{exe}\"" : "";
+        }
+        return command.Length > 0 ? command + " " + MinimizedArgument : "";
     }
 
     public static string? GetRegisteredValue()

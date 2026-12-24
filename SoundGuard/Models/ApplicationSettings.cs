@@ -36,7 +36,8 @@ public sealed class ApplicationSettings
         SchemaVersion = 1;
 
         InputGainDb = Clamp(InputGainDb, -20, 20, 0);
-        ManualThresholdDbfs = Clamp(ManualThresholdDbfs, -60, 0, -18);
+        // Manual limit: 10 to 99 dB on the display scale (dBFS + 100).
+        ManualThresholdDbfs = Clamp(ManualThresholdDbfs, -90, -1, -18);
         AutoMarginDb = Clamp(AutoMarginDb, 5, 30, 13);
         SustainedSeconds = Nearest(SustainedSeconds, new[] { 0.5, 1.0, 2.0, 3.0 }, 0.5);
         // Alert duration: 1 to 5 seconds. Cooldown: 5 s, 10 s, 1 min, 2 min, 5 min.

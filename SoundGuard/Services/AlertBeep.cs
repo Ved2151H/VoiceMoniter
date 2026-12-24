@@ -17,31 +17,58 @@ internal static class AlertBeep
     private const double AttackSeconds = 0.008;
     private const double ReleaseSeconds = 0.030;
 
-    /// <summary>Starts the beep asynchronously. Safe to call on the UI thread; never throws.</summary>
+    private static readonly object Sync = new();
+    private static readonly Dictionary<(int Sound, int Volume), byte[]> Cache = new();
+
+    /// <summary>Builds the WAV for the current sound and volume ahead of time so the alert does not wait for it.</summary>
+    public static void Prepare(int soundIndex, int volumePercent)
+    {
+        int volume = Math.Clamp(volumePercent, 0, 100);
+        if (volume == 0) return;
+        int sound = Math.Clamp(soundIndex, 0, Models.ApplicationSettings.BeepSoundCount - 1);
+        try { _ = GetWav(sound, volume); } catch { }
+    }
+
+    /// <summary>
+    /// Starts the beep in the same call as the alert. The WAV is cached, PlaySound returns at once
+    /// (asynchronous playback), and no worker thread is used, so sound and alert start together.
+    /// </summary>
     public static void Play(int soundIndex, int volumePercent)
     {
         int volume = Math.Clamp(volumePercent, 0, 100);
         if (volume == 0) return;
         int sound = Math.Clamp(soundIndex, 0, Models.ApplicationSettings.BeepSoundCount - 1);
 
-        _ = Task.Run(() =>
+        GCHandle handle = default;
+        try
         {
-            GCHandle handle = default;
-            try
+            byte[] wav = GetWav(sound, volume);
+            handle = GCHandle.Alloc(wav, GCHandleType.Pinned);
+            PlaySound(handle.AddrOfPinnedObject(), IntPtr.Zero, SndMemory | SndNoDefault);
+            // Keep the buffer pinned until the 0.5 s sound has finished playing.
+            _ = Task.Delay(800).ContinueWith(_ =>
             {
-                byte[] wav = CreateWav(sound, volume);
-                handle = GCHandle.Alloc(wav, GCHandleType.Pinned);
-                PlaySound(handle.AddrOfPinnedObject(), IntPtr.Zero, SndMemory | SndNoDefault);
-            }
-            catch
-            {
-                // Sound must never break an alert.
-            }
-            finally
-            {
-                if (handle.IsAllocated) handle.Free();
-            }
-        });
+                try { if (handle.IsAllocated) handle.Free(); } catch { }
+            });
+        }
+        catch
+        {
+            // Sound must never break an alert.
+            if (handle.IsAllocated) handle.Free();
+        }
+    }
+
+    private static byte[] GetWav(int sound, int volume)
+    {
+        var key = (sound, volume);
+        lock (Sync)
+        {
+            if (Cache.TryGetValue(key, out byte[]? wav)) return wav;
+            wav = CreateWav(sound, volume);
+            if (Cache.Count >= 16) Cache.Clear();
+            Cache[key] = wav;
+            return wav;
+        }
     }
 
     private static byte[] CreateWav(int soundIndex, int volumePercent)

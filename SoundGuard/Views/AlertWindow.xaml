@@ -8,9 +8,6 @@
         WindowStartupLocation="Manual" Focusable="False"
         FontFamily="{StaticResource AppFont}" UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Grid Margin="16">
-        <Grid.RenderTransform>
-            <TranslateTransform x:Name="Slide" Y="0"/>
-        </Grid.RenderTransform>
         <Border x:Name="Card" CornerRadius="18" BorderThickness="1" BorderBrush="#40FF777C" Padding="14,13">
             <Border.Background>
                 <SolidColorBrush Color="#FF0A0A0C"/>

@@ -87,11 +87,17 @@
                 <Grid Margin="0,0,0,4">
                     <TextBlock Text="Volume trend" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <RadioButton x:Name="Range1" Style="{StaticResource RangeRadioStyle}" Content="1h" GroupName="ChartRange"
-                                     IsChecked="True" Checked="Range_Checked"/>
-                        <RadioButton x:Name="Range6" Style="{StaticResource RangeRadioStyle}" Content="6h" GroupName="ChartRange"
+                        <RadioButton x:Name="Range1m" Style="{StaticResource RangeRadioStyle}" Content="1m" Tag="60" GroupName="ChartRange"
                                      Checked="Range_Checked"/>
-                        <RadioButton x:Name="Range24" Style="{StaticResource RangeRadioStyle}" Content="24h" GroupName="ChartRange"
+                        <RadioButton x:Name="Range5m" Style="{StaticResource RangeRadioStyle}" Content="5m" Tag="300" GroupName="ChartRange"
+                                     Checked="Range_Checked"/>
+                        <RadioButton x:Name="Range10m" Style="{StaticResource RangeRadioStyle}" Content="10m" Tag="600" GroupName="ChartRange"
+                                     Checked="Range_Checked"/>
+                        <RadioButton x:Name="Range1" Style="{StaticResource RangeRadioStyle}" Content="1h" Tag="3600" GroupName="ChartRange"
+                                     IsChecked="True" Checked="Range_Checked"/>
+                        <RadioButton x:Name="Range6" Style="{StaticResource RangeRadioStyle}" Content="6h" Tag="21600" GroupName="ChartRange"
+                                     Checked="Range_Checked"/>
+                        <RadioButton x:Name="Range24" Style="{StaticResource RangeRadioStyle}" Content="24h" Tag="86400" GroupName="ChartRange"
                                      Checked="Range_Checked"/>
                     </StackPanel>
                 </Grid>

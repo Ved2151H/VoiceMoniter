@@ -106,7 +106,30 @@ public partial class App : Application, IAppShell
             LogError(ex);
         }
 
+        // Started by Windows (startup entry with --minimized): stay minimized.
+        bool startMinimized = false;
+        foreach (string arg in e.Args)
+        {
+            if (string.Equals(arg, StartupService.MinimizedArgument, StringComparison.OrdinalIgnoreCase))
+            {
+                startMinimized = true;
+                break;
+            }
+        }
+
+        bool startInTray = startMinimized && _settingsService.Settings.MinimizeToTray;
+        if (startInTray) _window.Opacity = 0;
         _window.Show();
+        if (startInTray)
+        {
+            // Show without paint, then hide to the tray right away.
+            _window.Hide();
+            _window.Opacity = 1;
+        }
+        else if (startMinimized)
+        {
+            _window.WindowState = WindowState.Minimized;
+        }
 
         // Verify firewall protection once after the window is visible (does not block the UI).
         _ = _viewModel.CheckOfflineProtectionAsync();

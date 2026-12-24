@@ -153,13 +153,14 @@ public sealed class MainViewModel : ObservableObject
     private bool _isMonitoring;
     public bool IsMonitoring { get => _isMonitoring; private set => Set(ref _isMonitoring, value); }
 
-    private int _chartRange = 1;
+    private int _chartRange = 3600;
+    /// <summary>Chart time range in seconds: 60, 300, 600, 3600, 21600 or 86400.</summary>
     public int ChartRange
     {
         get => _chartRange;
         set
         {
-            if (value is not (1 or 6 or 24)) return;
+            if (value is not (60 or 300 or 600 or 3600 or 21600 or 86400)) return;
             if (Set(ref _chartRange, value)) Updated?.Invoke();
         }
     }
@@ -218,7 +219,7 @@ public sealed class MainViewModel : ObservableObject
         get => _manualThresholdDbfs;
         set
         {
-            double rounded = Math.Clamp(Math.Round(value), -60, 0);
+            double rounded = Math.Clamp(Math.Round(value), -90, -1);
             if (!Set(ref _manualThresholdDbfs, rounded)) return;
             S.ManualThresholdDbfs = rounded;
             OnPropertyChanged(nameof(ManualLimitText));
@@ -228,11 +229,11 @@ public sealed class MainViewModel : ObservableObject
     }
     public string ManualLimitText => (100.0 + _manualThresholdDbfs).ToString("0", CultureInfo.InvariantCulture) + " dB";
 
-    /// <summary>Manual limit for the settings slider: 0..100 dB (dBFS + 100), never negative.</summary>
+    /// <summary>Manual limit for the settings slider: 10..99 dB (dBFS + 100), never negative.</summary>
     public double ManualLimitDisplay
     {
         get => _manualThresholdDbfs + 100.0;
-        set => ManualThresholdDbfs = Math.Clamp(Math.Round(value), 40, 100) - 100.0;
+        set => ManualThresholdDbfs = Math.Clamp(Math.Round(value), 10, 99) - 100.0;
     }
 
     public int SustainedIndex
@@ -323,6 +324,7 @@ public sealed class MainViewModel : ObservableObject
             if (S.BeepSoundIndex == index) return;
             S.BeepSoundIndex = index;
             OnPropertyChanged();
+            _alerts.PrepareBeep();
             SaveSoon();
         }
     }
@@ -337,6 +339,7 @@ public sealed class MainViewModel : ObservableObject
             if (!Set(ref _beepVolumePercent, rounded)) return;
             S.BeepVolumePercent = (int)rounded;
             OnPropertyChanged(nameof(BeepVolumeText));
+            _alerts.PrepareBeep();
             SaveSoon();
         }
     }
@@ -504,7 +507,7 @@ public sealed class MainViewModel : ObservableObject
         _alerts.Preview();
     }
 
-    /// <summary>Chart data for the selected range (1h / 6h / 24h). UI thread only.</summary>
+    /// <summary>Chart data for the selected range (1m / 5m / 10m / 1h / 6h / 24h). UI thread only.</summary>
     public IReadOnlyList<ChartPoint?> GetChartPoints() =>
         _history.GetChartPoints(_chartRange, DateTime.Now);
 
