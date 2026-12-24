@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly IAppShell _shell;
     private bool _uiActive;
     private bool _minimizing;
+    private bool _themeReady;
     private int _animGen;
 
     public MainWindow(MainViewModel vm, SettingsService settings, IAppShell shell)
@@ -35,12 +36,37 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = vm;
 
+        _themeReady = false;
+        if (ThemeService.IsLight) LightThemeOption.IsChecked = true;
+        else DarkThemeOption.IsChecked = true;
+        _themeReady = true;
+
         _vm.PropertyChanged += Vm_PropertyChanged;
+        ThemeService.Changed += OnThemeChanged;
         SourceInitialized += OnSourceInitialized;
         StateChanged += (_, _) => OnWindowStateChanged();
         IsVisibleChanged += (_, _) => OnWindowStateChanged();
         Loaded += (_, _) => OnWindowStateChanged();
         UpdateStatusDot();
+        UpdateAppIcon();
+    }
+
+    private void OnThemeChanged()
+    {
+        UpdateStatusDot();
+        UpdateAppIcon();
+    }
+
+    private void UpdateAppIcon()
+    {
+        try
+        {
+            Icon = ThemeService.CreateAppIcon();
+        }
+        catch
+        {
+            // Keep the previous icon if the theme icon cannot be loaded.
+        }
     }
 
     private void Vm_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -51,8 +77,8 @@ public partial class MainWindow : Window
     private void UpdateStatusDot()
     {
         StatusDot.Fill = _vm.IsOnline
-            ? (Brush)FindResource("GreenBrush")
-            : (Brush)FindResource("MuteBrush");
+            ? ThemeService.GetBrush("GreenBrush")
+            : ThemeService.GetBrush("MuteBrush");
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -234,6 +260,19 @@ public partial class MainWindow : Window
         ShowSection(index);
     }
 
+    private void Theme_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!_themeReady) return;
+        if (sender is not RadioButton rb || rb.Tag is not string tag) return;
+
+        bool light = string.Equals(tag, "light", StringComparison.OrdinalIgnoreCase);
+        if (light == ThemeService.IsLight) return;
+
+        ThemeService.Apply(light);
+        _settings.Settings.LightTheme = light;
+        _settings.Save();
+    }
+
     private void ShowSection(int index)
     {
         // Hide the whole page host (ScrollViewer), not only the view inside it:
@@ -269,6 +308,7 @@ public partial class MainWindow : Window
     {
         NextAnim();
         _vm.PropertyChanged -= Vm_PropertyChanged;
+        ThemeService.Changed -= OnThemeChanged;
         base.OnClosed(e);
     }
 

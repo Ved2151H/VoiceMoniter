@@ -20,14 +20,8 @@ public sealed class TrayService : IDisposable
             NoLeftClickDelay = true,
         };
 
-        try
-        {
-            _icon.IconSource = BitmapFrame.Create(
-                new Uri("pack://application:,,,/Assets/Icons/soundguard.ico", UriKind.Absolute),
-                BitmapCreateOptions.None,
-                BitmapCacheOption.OnLoad);
-        }
-        catch { }
+        ApplyIcon();
+        ThemeService.Changed += ApplyIcon;
 
         Style? menuStyle = Application.Current?.TryFindResource("DarkContextMenuStyle") as Style;
         Style? itemStyle = Application.Current?.TryFindResource("DarkMenuItemStyle") as Style;
@@ -57,6 +51,16 @@ public sealed class TrayService : IDisposable
         try
         {
             _icon.ForceCreate(false);
+        }
+        catch { }
+    }
+
+    private void ApplyIcon()
+    {
+        if (_disposed) return;
+        try
+        {
+            _icon.IconSource = ThemeService.CreateAppIcon();
         }
         catch { }
     }
@@ -95,6 +99,7 @@ public sealed class TrayService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        ThemeService.Changed -= ApplyIcon;
         try { _icon.Dispose(); } catch { }
     }
 }

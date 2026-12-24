@@ -3,89 +3,94 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:SoundGuard.Controls"
              FontFamily="{StaticResource AppFont}"
-             Foreground="{StaticResource TextBrush}">
-    <Grid MinHeight="545">
+             Foreground="{DynamicResource TextBrush}">
+    <Grid MinHeight="530">
         <Grid.RowDefinitions>
-            <RowDefinition Height="1.2*" MinHeight="180"/>
-            <RowDefinition Height="1.9*" MinHeight="150"/>
-            <RowDefinition Height="0.85*" MinHeight="66"/>
-            <RowDefinition Height="0.75*" MinHeight="60"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*" MinHeight="150"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Hero -->
-        <Border Grid.Row="0" Style="{StaticResource PanelStyle}" Padding="14,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
+        <!-- Hero: live volume is the one big reading; average and limit sit beside it as separate cards -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.25*" MinWidth="250"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Button x:Name="RingButton" Click="Ring_Click" Width="92" Height="92" Cursor="Hand"
-                            HorizontalAlignment="Center"
+            <Border Grid.Column="0" Style="{StaticResource PanelStyle}" Padding="18,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Button x:Name="RingButton" Grid.Column="0" Click="Ring_Click" Width="88" Height="88" Cursor="Hand"
+                            VerticalAlignment="Center"
                             ToolTip="Pause or resume monitoring"
                             AutomationProperties.Name="Pause or resume monitoring">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
-                                <Border x:Name="Ring" Width="92" Height="92" CornerRadius="46" BorderThickness="4"
-                                        BorderBrush="{StaticResource AccentBrush}" Background="Transparent">
+                                <Border x:Name="Ring" Width="88" Height="88" CornerRadius="44" BorderThickness="4"
+                                        BorderBrush="{DynamicResource AccentBrush}" Background="Transparent">
                                     <Border.Effect>
-                                        <DropShadowEffect Color="#B9BEC9" BlurRadius="22" ShadowDepth="0" Opacity="0.33"/>
+                                        <DropShadowEffect Color="{StaticResource EmberColor}" BlurRadius="22" ShadowDepth="0" Opacity="0.33"/>
                                     </Border.Effect>
-                                    <Viewbox Width="40" Height="40">
+                                    <Viewbox Width="38" Height="38">
                                         <Canvas Width="24" Height="24">
                                             <Path Data="M12,3 A3,3 0 0 1 15,6 L15,12 A3,3 0 0 1 9,12 L9,6 A3,3 0 0 1 12,3 Z"
-                                                  Fill="{StaticResource AccentSoftBrush}"/>
+                                                  Fill="{DynamicResource AccentSoftBrush}"/>
                                             <Path Data="M5,11 A7,7 0 0 0 19,11 M12,18 L12,21 M8,21 L16,21"
-                                                  Stroke="{StaticResource AccentSoftBrush}" StrokeThickness="1.8"
+                                                  Stroke="{DynamicResource AccentSoftBrush}" StrokeThickness="1.8"
                                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                                         </Canvas>
                                     </Viewbox>
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Ring" Property="Background" Value="#14B9BEC9"/>
+                                        <Setter TargetName="Ring" Property="Background" Value="{DynamicResource EmberWashBrush}"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
-                    <TextBlock Text="Live volume" Foreground="{StaticResource MuteBrush}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                    <TextBlock Style="{StaticResource MidValueStyle}" Text="{Binding LiveText}" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="{Binding PeakText}" HorizontalAlignment="Center"/>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
+                        <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Live volume"/>
+                        <TextBlock Style="{StaticResource BigValueStyle}" Text="{Binding LiveText}"/>
+                        <TextBlock Style="{StaticResource SmallLabelStyle}" Text="{Binding PeakText}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource PanelStyle}" Margin="10,0,0,0" Padding="18,14">
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Average (1h)"/>
+                    <TextBlock Style="{StaticResource BigValueStyle}" Text="{Binding AvgText}"/>
+                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="{Binding RollingText}"/>
                 </StackPanel>
+            </Border>
 
-                <Border Grid.Column="1" Width="1" Background="{StaticResource LineBrush}" Margin="0,4"/>
-
-                <StackPanel Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Average (1h)" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource BigValueStyle}" Text="{Binding AvgText}" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="{Binding RollingText}" HorizontalAlignment="Center"/>
+            <Border Grid.Column="2" Style="{StaticResource PanelStyle}" Margin="10,0,0,0" Padding="18,14">
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Limit"/>
+                    <TextBlock Style="{StaticResource BigValueStyle}" Text="{Binding LimitText}"/>
+                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="{Binding ModeText}"/>
                 </StackPanel>
-
-                <Border Grid.Column="3" Width="1" Background="{StaticResource LineBrush}" Margin="0,4"/>
-
-                <StackPanel Grid.Column="4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Limit" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource BigValueStyle}" Text="{Binding LimitText}" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="{Binding ModeText}" HorizontalAlignment="Center"/>
-                </StackPanel>
-            </Grid>
-        </Border>
+            </Border>
+        </Grid>
 
         <!-- Chart -->
-        <Border Grid.Row="1" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="14,8,14,6">
+        <Border Grid.Row="1" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="16,12,16,10">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <Grid Margin="0,0,0,4">
-                    <TextBlock Text="Volume trend" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                <Grid Margin="0,0,0,6">
+                    <TextBlock Text="Volume trend" FontFamily="{StaticResource DisplayFont}" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <RadioButton x:Name="Range1m" Style="{StaticResource RangeRadioStyle}" Content="1m" Tag="60" GroupName="ChartRange"
                                      Checked="Range_Checked"/>
@@ -101,84 +106,64 @@
                                      Checked="Range_Checked"/>
                     </StackPanel>
                 </Grid>
-                <controls:VolumeChart Grid.Row="1" x:Name="Chart" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
+                <controls:VolumeChart Grid.Row="1" x:Name="Chart" MinHeight="110" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
             </Grid>
         </Border>
 
-        <!-- Today strip -->
-        <Border Grid.Row="2" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="14,8">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
+        <!-- Today at a glance: six readings in one calm grid -->
+        <Border Grid.Row="2" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+            <StackPanel>
+                <TextBlock Text="Today" FontFamily="{StaticResource DisplayFont}" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                <StackPanel Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Above the limit for" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource MidValueStyle}" Foreground="{StaticResource RedBrush}" Text="{Binding AboveText}" HorizontalAlignment="Center"/>
-                </StackPanel>
+                    <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,6,10,6">
+                        <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Above the limit for"/>
+                        <TextBlock Style="{StaticResource MidValueStyle}" Foreground="{DynamicResource RedBrush}" Text="{Binding AboveText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="0" Grid.Column="1" Margin="10,6,10,6">
+                        <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Last alert"/>
+                        <TextBlock Style="{StaticResource MidValueStyle}" Text="{Binding LastAlertText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="0" Grid.Column="2" Margin="10,6,0,6">
+                        <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Alerts today"/>
+                        <TextBlock Style="{StaticResource MidValueStyle}" Text="{Binding AlertCountText}"/>
+                    </StackPanel>
 
-                <Border Grid.Column="1" Width="1" Background="{StaticResource LineBrush}" Margin="0,4"/>
-
-                <StackPanel Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Last alert" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource MidValueStyle}" Text="{Binding LastAlertText}" HorizontalAlignment="Center"/>
-                </StackPanel>
-
-                <Border Grid.Column="3" Width="1" Background="{StaticResource LineBrush}" Margin="0,4"/>
-
-                <StackPanel Grid.Column="4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Alerts today" HorizontalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource MidValueStyle}" Text="{Binding AlertCountText}" HorizontalAlignment="Center"/>
-                </StackPanel>
-            </Grid>
-        </Border>
-
-        <!-- Today summary strip -->
-        <Border Grid.Row="3" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="14,8">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Loudest today" HorizontalAlignment="Center"/>
-                    <TextBlock FontSize="17" FontWeight="SemiBold" Text="{Binding LoudestText}" HorizontalAlignment="Center"/>
-                </StackPanel>
-
-                <Border Grid.Column="1" Width="1" Background="{StaticResource LineBrush}" Margin="0,4"/>
-
-                <StackPanel Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Quietest today" HorizontalAlignment="Center"/>
-                    <TextBlock FontSize="17" FontWeight="SemiBold" Text="{Binding QuietestText}" HorizontalAlignment="Center"/>
-                </StackPanel>
-
-                <Border Grid.Column="3" Width="1" Background="{StaticResource LineBrush}" Margin="0,4"/>
-
-                <StackPanel Grid.Column="4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Monitoring for" HorizontalAlignment="Center"/>
-                    <TextBlock FontSize="17" FontWeight="SemiBold" Text="{Binding DurationText}" HorizontalAlignment="Center"/>
-                </StackPanel>
-            </Grid>
+                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,6,10,0">
+                        <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Loudest today"/>
+                        <TextBlock Style="{StaticResource MidValueStyle}" Text="{Binding LoudestText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="1" Margin="10,6,10,0">
+                        <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Quietest today"/>
+                        <TextBlock Style="{StaticResource MidValueStyle}" Text="{Binding QuietestText}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="10,6,0,0">
+                        <TextBlock Style="{StaticResource SmallLabelStyle}" Text="Monitoring for"/>
+                        <TextBlock Style="{StaticResource MidValueStyle}" Text="{Binding DurationText}"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
         </Border>
 
         <!-- Footer actions -->
-        <Grid Grid.Row="4" Margin="0,10,0,0">
+        <Grid Grid.Row="3" Margin="0,10,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Button Style="{StaticResource BaseButtonStyle}" Content="Preview notification" Click="Preview_Click"
+            <Button Grid.Column="0" Style="{StaticResource PrimaryButtonStyle}" Content="Preview notification" Click="Preview_Click"
                     VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="1" Text="{Binding FooterText}" Foreground="{StaticResource MuteBrush}"
-                       VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Grid.Column="1" Text="{Binding FooterText}" Foreground="{DynamicResource MuteBrush}"
+                       VerticalAlignment="Center" Margin="14,0,0,0" TextTrimming="CharacterEllipsis"/>
         </Grid>
     </Grid>
 </UserControl>

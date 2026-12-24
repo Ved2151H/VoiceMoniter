@@ -34,10 +34,6 @@ public sealed class HourlyRowVm
 /// </summary>
 public sealed class MainViewModel : ObservableObject
 {
-    private static readonly Brush GreenBrush = Freeze("#4FBF7A");
-    private static readonly Brush RedBrush = Freeze("#FF777C");
-    private static readonly Brush MuteBrush = Freeze("#8B8B9E");
-
     private readonly SettingsService _settingsService;
     private readonly MonitoringService _monitoring;
     private readonly HistoryService _history;
@@ -96,6 +92,7 @@ public sealed class MainViewModel : ObservableObject
         _monitoring.Tick += OnTick;
         _monitoring.DevicesChanged += OnDevicesChanged;
         _monitoring.StateChanged += OnStateChanged;
+        ThemeService.Changed += RefreshOfflineBrush;
 
         RefreshFromSnapshot(updateTray: true);
     }
@@ -421,7 +418,7 @@ public sealed class MainViewModel : ObservableObject
     private string _offlineStatusText = "Offline protection not verified — status could not be read.";
     public string OfflineStatusText { get => _offlineStatusText; private set => Set(ref _offlineStatusText, value); }
 
-    private Brush _offlineStatusBrush = MuteBrush;
+    private Brush _offlineStatusBrush = ThemeService.GetBrush("MuteBrush");
     public Brush OfflineStatusBrush { get => _offlineStatusBrush; private set => Set(ref _offlineStatusBrush, value); }
 
     private string _offlineActionText = "Set up offline protection";
@@ -485,11 +482,16 @@ public sealed class MainViewModel : ObservableObject
         _offlineState = result.State;
         OfflineStatusText = result.StatusText;
         OfflineActionText = result.ActionLabel;
-        OfflineStatusBrush = result.State switch
+        RefreshOfflineBrush();
+    }
+
+    private void RefreshOfflineBrush()
+    {
+        OfflineStatusBrush = _offlineState switch
         {
-            OfflineProtectionState.Protected => GreenBrush,
-            OfflineProtectionState.Unknown => MuteBrush,
-            _ => RedBrush,
+            OfflineProtectionState.Protected => ThemeService.GetBrush("GreenBrush"),
+            OfflineProtectionState.Unknown => ThemeService.GetBrush("MuteBrush"),
+            _ => ThemeService.GetBrush("RedBrush"),
         };
     }
 
@@ -738,13 +740,6 @@ public sealed class MainViewModel : ObservableObject
     }
 
     // ------------------------------------------------------------------ Formatting
-
-    private static Brush Freeze(string hex)
-    {
-        var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-        brush.Freeze();
-        return brush;
-    }
 
     /// <summary>
     /// Loudness shown in the UI: 0 dB (silence floor) to 100 dB (full scale). Higher = louder.

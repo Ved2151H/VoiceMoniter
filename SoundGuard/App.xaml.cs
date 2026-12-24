@@ -66,6 +66,7 @@ public partial class App : Application, IAppShell
 
         _settingsService = new SettingsService();
         _settingsService.Load();
+        ThemeService.Apply(_settingsService.Settings.LightTheme);
         try
         {
             StartupService.SyncIfEnabled(_settingsService.Settings.LaunchAtStartup);

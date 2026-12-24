@@ -15,6 +15,18 @@ public partial class SettingsView : UserControl
         InitializeComponent();
     }
 
+    /// <summary>Shows only the settings panel for the selected category tab.</summary>
+    private void Category_Checked(object sender, RoutedEventArgs e)
+    {
+        if (MicPanel is null || LimitPanel is null || AlertsPanel is null || AppPanel is null) return;
+        if (sender is not RadioButton rb || rb.Tag is not string tag || !int.TryParse(tag, out int index)) return;
+
+        MicPanel.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+        LimitPanel.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        AlertsPanel.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        AppPanel.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>
     /// Keeps every dropdown list inside the SoundGuard window: the list opens upward when there is
     /// not enough room below, and its height is limited to the room that is left inside the window.

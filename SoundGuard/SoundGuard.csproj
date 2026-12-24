@@ -30,6 +30,8 @@
   <ItemGroup>
     <Resource Include="Assets\Icons\soundguard.ico" />
     <Resource Include="Assets\Icons\soundguard.png" />
+    <Resource Include="Assets\Icons\soundguard-light.ico" />
+    <Resource Include="Assets\Icons\soundguard-light.png" />
   </ItemGroup>
 
   <ItemGroup>

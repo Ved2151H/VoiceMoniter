@@ -2,28 +2,29 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FontFamily="{StaticResource AppFont}"
-             Foreground="{StaticResource TextBrush}">
+             Foreground="{DynamicResource TextBrush}">
     <UserControl.Resources>
         <Style x:Key="AboutCardTitleStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+            <Setter Property="FontSize" Value="20"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
         </Style>
         <Style x:Key="AboutTextStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MuteBrush}"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{DynamicResource MuteBrush}"/>
+            <Setter Property="FontSize" Value="13.5"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="LineHeight" Value="20"/>
+            <Setter Property="LineHeight" Value="21"/>
         </Style>
         <Style x:Key="AboutItemStyle" TargetType="TextBlock" BasedOn="{StaticResource AboutTextStyle}">
             <Setter Property="Margin" Value="0,5,0,0"/>
         </Style>
         <Style x:Key="AboutStepTitleStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource AccentSoftBrush}"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="0,8,0,0"/>
+            <Setter Property="Margin" Value="0,12,0,0"/>
         </Style>
         <Style x:Key="AboutStepBodyStyle" TargetType="TextBlock" BasedOn="{StaticResource AboutTextStyle}">
             <Setter Property="Margin" Value="16,2,0,0"/>
@@ -31,12 +32,14 @@
     </UserControl.Resources>
 
     <StackPanel MinHeight="480">
-        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="About SoundGuard" Margin="0,0,0,2"/>
-        <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,0,0,8"
-                   Text="A local, offline microphone loudness monitor for Windows."/>
+        <StackPanel Margin="0,0,0,12">
+            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="About SoundGuard" Margin="0"/>
+            <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,2,0,0"
+                       Text="A local, offline microphone loudness monitor for Windows."/>
+        </StackPanel>
 
         <!-- What it is -->
-        <Border Style="{StaticResource PanelStyle}" Padding="18,14">
+        <Border Style="{StaticResource PanelStyle}" Padding="20,16">
             <StackPanel>
                 <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="What SoundGuard does"/>
                 <TextBlock Style="{StaticResource AboutTextStyle}"
@@ -51,7 +54,7 @@
         </Border>
 
         <!-- How it works -->
-        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="20,16">
             <StackPanel>
                 <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="How it works"/>
                 <TextBlock Style="{StaticResource AboutTextStyle}"
@@ -88,7 +91,7 @@
         </Border>
 
         <!-- Chart ranges -->
-        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="20,16">
             <StackPanel>
                 <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="How the waveform chart works"/>
                 <TextBlock Style="{StaticResource AboutTextStyle}"
@@ -105,7 +108,7 @@
         </Border>
 
         <!-- Privacy and data -->
-        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="20,16">
             <StackPanel>
                 <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="Privacy, data and storage"/>
                 <TextBlock Style="{StaticResource AboutTextStyle}"
@@ -121,25 +124,25 @@
         </Border>
 
         <!-- Offline protection -->
-        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="20,16">
             <StackPanel>
                 <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="Offline protection"/>
                 <TextBlock Text="{Binding OfflineStatusText}" Foreground="{Binding OfflineStatusBrush}"
                            TextWrapping="Wrap" FontSize="14"/>
                 <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,6,0,0"
                            Text="Offline protection adds a Windows firewall rule that blocks any outbound network connection from this copy of SoundGuard, even though the app itself contains no network code. The rule is tied to the location of the executable, so the status is checked for the current copy."/>
-                <Button Style="{StaticResource BaseButtonStyle}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                <Button Style="{StaticResource BaseButtonStyle}" HorizontalAlignment="Left" Margin="0,12,0,0"
                         Content="{Binding OfflineActionText}" IsEnabled="{Binding OfflineActionEnabled}"
                         Click="OfflineAction_Click"/>
             </StackPanel>
         </Border>
 
         <!-- Developer and libraries -->
-        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="20,16">
             <StackPanel>
                 <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="Developer and version"/>
-                <TextBlock Text="{Binding VersionText}" Foreground="{StaticResource TextBrush}" FontWeight="SemiBold"/>
-                <TextBlock Text="Developed by Ved Dhanokar" Foreground="{StaticResource TextBrush}" Margin="0,4,0,0"/>
+                <TextBlock Text="{Binding VersionText}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/>
+                <TextBlock Text="Developed by Ved Dhanokar" Foreground="{DynamicResource TextBrush}" Margin="0,4,0,0"/>
                 <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,12,0,0" Text="Built with:"/>
                 <TextBlock Style="{StaticResource AboutItemStyle}" Text="• NAudio.Wasapi (MIT) — Windows microphone capture and audio processing."/>
                 <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Microsoft.Data.Sqlite (MIT) — local SQLite history database."/>

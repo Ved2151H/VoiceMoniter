@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using SoundGuard.Services;
 using SoundGuard.ViewModels;
 
 namespace SoundGuard.Views;
@@ -40,17 +41,28 @@ public partial class DashboardView : UserControl
 
         _vm.Updated += OnVmUpdated;
         _vm.PropertyChanged += OnVmPropertyChanged;
+        ThemeService.Changed += OnThemeChanged;
         BindRangeFromViewModel();
+        Chart.SetLightTheme(ThemeService.IsLight);
         ApplyRing();
         RefreshChart(force: true);
     }
 
     private void Detach()
     {
+        ThemeService.Changed -= OnThemeChanged;
         if (_vm == null) return;
         _vm.Updated -= OnVmUpdated;
         _vm.PropertyChanged -= OnVmPropertyChanged;
         _vm = null;
+    }
+
+    private void OnThemeChanged()
+    {
+        _ringBrush = null;
+        Chart.SetLightTheme(ThemeService.IsLight);
+        ApplyRing();
+        RefreshChart(force: true);
     }
 
     private void OnVmUpdated()
@@ -127,7 +139,7 @@ public partial class DashboardView : UserControl
         ring.BorderBrush = brush;
         ring.Effect = new DropShadowEffect
         {
-            Color = loud ? Color.FromRgb(0xFF, 0x77, 0x7C) : Color.FromRgb(0x7F, 0x8C, 0xFF),
+            Color = loud ? ThemeService.AlertColor : ThemeService.AccentColor,
             BlurRadius = loud ? 26 : 22,
             ShadowDepth = 0,
             Opacity = loud ? 0.45 : 0.33,

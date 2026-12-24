@@ -26,6 +26,7 @@ public sealed class ApplicationSettings
     public bool LaunchAtStartup { get; set; } = false;
     public bool StartMonitoringAutomatically { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
+    public bool LightTheme { get; set; } = false; // false = pitch-black dark theme
 
     /// <summary>Clamp and repair every value to the ranges in the specification.</summary>
     public void Normalize()

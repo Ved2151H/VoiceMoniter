@@ -22,22 +22,19 @@ public sealed class VolumeChart : FrameworkElement
     private const double RightMargin = 6.0;
     private const double BottomMargin = 24.0;
 
-    private static readonly Brush MuteBrush = Freeze("#8B8B9E");
-    private static readonly Brush TextBrush = Freeze("#E9E9F2");
-    private static readonly Brush AccentBrush = Freeze("#B9BEC9");
-    private static readonly Brush GridBrush = Freeze("#10FFFFFF");
-    private static readonly Brush WaveFillBrush = Freeze("#66B9BEC9");
-    private static readonly Brush ThresholdBrush = Freeze("#C9C9D8");
-    private static readonly Brush TooltipBrush = Freeze("#121315");
-    private static readonly Brush TooltipBorderBrush = Freeze("#26FFFFFF");
-    private static readonly Typeface TextTypeface = new("Segoe UI");
-
-    private static readonly Pen GridPen = FreezePen(new Pen(GridBrush, 1));
-    private static readonly Pen WavePen = MakePen(AccentBrush, 1.4);
-    private static readonly Pen CenterPen = FreezePen(new Pen(Freeze("#24FFFFFF"), 1));
-    private static readonly Pen ThresholdPen = MakeDashedPen(ThresholdBrush, 1, 7, 6);
-    private static readonly Pen DotPen = MakePen(Brushes.White, 2);
-    private static readonly Pen TooltipBorderPen = FreezePen(new Pen(TooltipBorderBrush, 1));
+    // Palette fields for the custom-drawn chart; SetLightTheme swaps them live.
+    private Brush _muteBrush = Freeze("#A7A7AE");
+    private Brush _textBrush = Freeze("#F7F7F5");
+    private Brush _accentBrush = Freeze("#F28A3C");
+    private Brush _waveFillBrush = Freeze("#59F28A3C");
+    private Brush _tooltipBrush = Freeze("#17171B");
+    private Pen _gridPen = FreezePen(new Pen(Freeze("#1FFFFFFF"), 1));
+    private Pen _wavePen = MakePen(Freeze("#F28A3C"), 1.4);
+    private Pen _centerPen = FreezePen(new Pen(Freeze("#33FFFFFF"), 1));
+    private Pen _thresholdPen = MakeDashedPen(Freeze("#EFEFF1"), 1, 7, 6);
+    private Pen _dotPen = MakePen(Freeze("#F7F7F5"), 2);
+    private Pen _tooltipBorderPen = FreezePen(new Pen(Freeze("#40FFFFFF"), 1));
+    private readonly Typeface _textTypeface = new("Segoe UI");
 
     private IReadOnlyList<ChartPoint?> _points = Array.Empty<ChartPoint?>();
     private double _thresholdDbfs = -18;
@@ -49,6 +46,40 @@ public sealed class VolumeChart : FrameworkElement
     {
         ClipToBounds = true;
         SnapsToDevicePixels = true;
+    }
+
+    /// <summary>Switch the chart between the pitch-black dark palette and the light palette.</summary>
+    public void SetLightTheme(bool light)
+    {
+        if (light)
+        {
+            _muteBrush = Freeze("#6E6961");
+            _textBrush = Freeze("#1C1A17");
+            _accentBrush = Freeze("#C2570F");
+            _waveFillBrush = Freeze("#59C2570F");
+            _tooltipBrush = Freeze("#FFFFFF");
+            _gridPen = FreezePen(new Pen(Freeze("#26201A16"), 1));
+            _wavePen = MakePen(Freeze("#C2570F"), 1.4);
+            _centerPen = FreezePen(new Pen(Freeze("#33201A16"), 1));
+            _thresholdPen = MakeDashedPen(Freeze("#574E45"), 1, 7, 6);
+            _dotPen = MakePen(Freeze("#FFFFFF"), 2);
+            _tooltipBorderPen = FreezePen(new Pen(Freeze("#33201A16"), 1));
+        }
+        else
+        {
+            _muteBrush = Freeze("#A7A7AE");
+            _textBrush = Freeze("#F7F7F5");
+            _accentBrush = Freeze("#F28A3C");
+            _waveFillBrush = Freeze("#59F28A3C");
+            _tooltipBrush = Freeze("#17171B");
+            _gridPen = FreezePen(new Pen(Freeze("#1FFFFFFF"), 1));
+            _wavePen = MakePen(Freeze("#F28A3C"), 1.4);
+            _centerPen = FreezePen(new Pen(Freeze("#33FFFFFF"), 1));
+            _thresholdPen = MakeDashedPen(Freeze("#EFEFF1"), 1, 7, 6);
+            _dotPen = MakePen(Freeze("#F7F7F5"), 2);
+            _tooltipBorderPen = FreezePen(new Pen(Freeze("#40FFFFFF"), 1));
+        }
+        InvalidateVisual();
     }
 
     public void SetData(IReadOnlyList<ChartPoint?> points, double thresholdDbfs, int rangeSeconds)
@@ -120,19 +151,19 @@ public sealed class VolumeChart : FrameworkElement
         {
             double value = i * 25.0;
             double y = TopMargin + plotHeight * (1.0 - value / MaxDisplay);
-            dc.DrawLine(GridPen, new Point(LeftMargin, y), new Point(LeftMargin + plotWidth, y));
+            dc.DrawLine(_gridPen, new Point(LeftMargin, y), new Point(LeftMargin + plotWidth, y));
 
             var label = new FormattedText(
                 value.ToString("0", CultureInfo.InvariantCulture),
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
-                TextTypeface,
+                _textTypeface,
                 11.5,
-                MuteBrush,
+                _muteBrush,
                 dpi);
             dc.DrawText(label, new Point(LeftMargin - 8 - label.Width, y - label.Height / 2));
         }
-        dc.DrawLine(CenterPen, new Point(LeftMargin, centerY), new Point(LeftMargin + plotWidth, centerY));
+        dc.DrawLine(_centerPen, new Point(LeftMargin, centerY), new Point(LeftMargin + plotWidth, centerY));
 
         if (_points.Count == 0) return;
         (DateTime start, double totalSeconds) = GetRange();
@@ -168,7 +199,7 @@ public sealed class VolumeChart : FrameworkElement
                     ChartPoint p = _points[segStart]!.Value;
                     double x = MapX(p.Time);
                     double amp = AmplitudePixels(p.Dbfs!.Value);
-                    dc.DrawLine(WavePen, new Point(x, centerY - amp), new Point(x, centerY + amp));
+                    dc.DrawLine(_wavePen, new Point(x, centerY - amp), new Point(x, centerY + amp));
                     i = segEnd + 1;
                     continue;
                 }
@@ -211,8 +242,8 @@ public sealed class VolumeChart : FrameworkElement
 
                 fillGeometry.Freeze();
                 lineGeometry.Freeze();
-                dc.DrawGeometry(WaveFillBrush, null, fillGeometry);
-                dc.DrawGeometry(null, WavePen, lineGeometry);
+                dc.DrawGeometry(_waveFillBrush, null, fillGeometry);
+                dc.DrawGeometry(null, _wavePen, lineGeometry);
 
                 i = segEnd + 1;
             }
@@ -221,8 +252,8 @@ public sealed class VolumeChart : FrameworkElement
         // Threshold line (dashed), mirrored as a limit boundary for the waveform.
         double thresholdY = MapY(_thresholdDbfs);
         double thresholdOffset = centerY - thresholdY;
-        dc.DrawLine(ThresholdPen, new Point(LeftMargin, thresholdY), new Point(LeftMargin + plotWidth, thresholdY));
-        dc.DrawLine(ThresholdPen, new Point(LeftMargin, centerY + thresholdOffset), new Point(LeftMargin + plotWidth, centerY + thresholdOffset));
+        dc.DrawLine(_thresholdPen, new Point(LeftMargin, thresholdY), new Point(LeftMargin + plotWidth, thresholdY));
+        dc.DrawLine(_thresholdPen, new Point(LeftMargin, centerY + thresholdOffset), new Point(LeftMargin + plotWidth, centerY + thresholdOffset));
 
         // X labels (5 across the range). Short ranges show seconds too.
         string timeFormat = _rangeSeconds < 3600 ? "HH:mm:ss" : "HH:mm";
@@ -233,9 +264,9 @@ public sealed class VolumeChart : FrameworkElement
                 t.ToString(timeFormat, CultureInfo.InvariantCulture),
                 CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight,
-                TextTypeface,
+                _textTypeface,
                 11.5,
-                MuteBrush,
+                _muteBrush,
                 dpi);
             double x = LeftMargin + plotWidth * i / 4.0;
             double textX = i == 0 ? x : (i == 4 ? x - label.Width : x - label.Width / 2);
@@ -248,17 +279,17 @@ public sealed class VolumeChart : FrameworkElement
             ChartPoint p = _points[_hoverIndex]!.Value;
             double px = MapX(p.Time);
             double py = MapY(p.Dbfs!.Value);
-            dc.DrawEllipse(AccentBrush, DotPen, new Point(px, py), 5.5, 5.5);
+            dc.DrawEllipse(_accentBrush, _dotPen, new Point(px, py), 5.5, 5.5);
 
             double shown = Math.Clamp(p.Dbfs!.Value + DisplayOffset, MinDisplay, MaxDisplay);
             string text = $"{p.Time:HH:mm} · {shown.ToString("0.0", CultureInfo.InvariantCulture)} dB";
-            var tip = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, TextTypeface, 12, TextBrush, dpi);
+            var tip = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _textTypeface, 12, _textBrush, dpi);
             double boxWidth = tip.Width + 18;
             double boxHeight = tip.Height + 8;
             double boxX = Math.Clamp(px - boxWidth / 2, LeftMargin, Math.Max(LeftMargin, LeftMargin + plotWidth - boxWidth));
             double boxY = Math.Max(2, py - boxHeight - 12);
             var box = new Rect(boxX, boxY, boxWidth, boxHeight);
-            dc.DrawRoundedRectangle(TooltipBrush, TooltipBorderPen, box, 8, 8);
+            dc.DrawRoundedRectangle(_tooltipBrush, _tooltipBorderPen, box, 8, 8);
             dc.DrawText(tip, new Point(boxX + 9, boxY + 4));
         }
     }

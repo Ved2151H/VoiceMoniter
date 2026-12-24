@@ -8,9 +8,9 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         Icon="/Assets/Icons/soundguard.ico"
         FontFamily="{StaticResource AppFont}"
-        Foreground="{StaticResource TextBrush}"
+        Foreground="{DynamicResource TextBrush}"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
-    <Border x:Name="Shell" Margin="10" CornerRadius="18" BorderThickness="1" BorderBrush="#14FFFFFF" Background="{StaticResource WindowBrush}"
+    <Border x:Name="Shell" Margin="10" CornerRadius="18" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="{DynamicResource WindowBrush}"
             RenderTransformOrigin="0.5,0.5">
         <Border.RenderTransform>
             <TransformGroup>
@@ -20,40 +20,53 @@
         </Border.RenderTransform>
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="48"/>
+                <RowDefinition Height="46"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Title bar -->
+            <!-- Title bar: brand, live status, window buttons -->
             <Grid x:Name="TitleBar" Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
-                    <Viewbox Width="20" Height="20" VerticalAlignment="Center">
+                    <Viewbox Width="22" Height="22" VerticalAlignment="Center">
                         <Canvas Width="24" Height="24">
-                            <Path Data="M12,3 A3,3 0 0 1 15,6 L15,12 A3,3 0 0 1 9,12 L9,6 A3,3 0 0 1 12,3 Z" Fill="{StaticResource AccentBrush}"/>
+                            <Path Data="M12,3 A3,3 0 0 1 15,6 L15,12 A3,3 0 0 1 9,12 L9,6 A3,3 0 0 1 12,3 Z" Fill="{DynamicResource AccentBrush}"/>
                             <Path Data="M5,11 A7,7 0 0 0 19,11 M12,18 L12,21 M8,21 L16,21"
-                                  Stroke="{StaticResource AccentBrush}" StrokeThickness="1.8"
+                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                         </Canvas>
                     </Viewbox>
-                    <TextBlock Text="SoundGuard" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    <TextBlock Text="SoundGuard" FontFamily="{StaticResource DisplayFont}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,0"/>
                 </StackPanel>
 
-                <Border Grid.Column="2" x:Name="StatusPill" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource LineBrush}"
+                <Border Grid.Column="2" x:Name="StatusPill" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}"
                         BorderThickness="1" CornerRadius="14" Padding="11,5" VerticalAlignment="Center" Margin="0,0,12,0">
                     <StackPanel Orientation="Horizontal">
-                        <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{StaticResource MuteBrush}" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding StatusText}" FontSize="12.5" Foreground="{StaticResource TextBrush}" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{DynamicResource MuteBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding StatusText}" FontSize="12.5" Foreground="{DynamicResource TextBrush}" Margin="7,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Border>
 
-                <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                <!-- Dark / Light theme toggle -->
+                <Border Grid.Column="3" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}"
+                        BorderThickness="1" CornerRadius="14" Padding="2" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="DarkThemeOption" Style="{StaticResource ThemeOptionStyle}" GroupName="AppTheme"
+                                     Tag="dark" Content="Dark" Checked="Theme_Checked" AutomationProperties.Name="Dark theme"/>
+                        <RadioButton x:Name="LightThemeOption" Style="{StaticResource ThemeOptionStyle}" GroupName="AppTheme"
+                                     Tag="light" Content="Light" Checked="Theme_Checked" AutomationProperties.Name="Light theme"/>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
                     <Button Style="{StaticResource WindowButtonStyle}" Click="Minimize_Click" ToolTip="Minimize"
                             AutomationProperties.Name="Minimize" Content="&#x2013;"/>
                     <Button Style="{StaticResource CloseButtonStyle}" Click="Close_Click" ToolTip="Close"
@@ -61,61 +74,58 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Content -->
-            <Grid Grid.Row="1">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="19*" MinWidth="150" MaxWidth="200"/>
-                    <ColumnDefinition Width="81*"/>
-                </Grid.ColumnDefinitions>
+            <!-- Top navigation: one click between the four screens -->
+            <Border Grid.Row="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,1">
+                <StackPanel Orientation="Horizontal" Margin="14,4,14,4">
+                    <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="0" IsChecked="True" Checked="Nav_Checked"
+                                 AutomationProperties.Name="Dashboard">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#x25C9;" FontSize="15" Width="24" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="Dashboard" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="1" Checked="Nav_Checked"
+                                 AutomationProperties.Name="History">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#x25A4;" FontSize="15" Width="24" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="History" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="2" Checked="Nav_Checked"
+                                 AutomationProperties.Name="Settings">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#x2699;" FontSize="15" Width="24" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="Settings" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="3" Checked="Nav_Checked"
+                                 AutomationProperties.Name="About">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#x24D8;" FontSize="15" Width="24" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="About" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+            </Border>
 
-                <Border Grid.Column="0" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
-                    <StackPanel Margin="0,14,0,0">
-                        <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="0" IsChecked="True" Checked="Nav_Checked">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#x25C9;" FontSize="16" Width="26" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="Dashboard" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="1" Checked="Nav_Checked">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#x25A4;" FontSize="16" Width="26" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="History" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="2" Checked="Nav_Checked">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#x2699;" FontSize="16" Width="26" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="Settings" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton Style="{StaticResource NavRadioStyle}" GroupName="Nav" Tag="3" Checked="Nav_Checked">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#x24D8;" FontSize="16" Width="26" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="About" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </RadioButton>
-                    </StackPanel>
-                </Border>
-
-                <!-- Content area. The pages use normal Grid layouts (no scaling transforms).
-                     The host is capped at 1040 x 740 and centered, so on a larger window the free space
-                     goes to the margins and no font, button or panel grows any more. Each page scrolls
-                     inside its own ScrollViewer when the window is too small for its minimum layout. -->
-                <Grid Grid.Column="1" Margin="16,8,14,12">
-                    <Grid MaxWidth="1040" MaxHeight="740" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                        <ScrollViewer x:Name="DashScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <views:DashboardView x:Name="DashView" MinHeight="545"/>
-                        </ScrollViewer>
-                        <ScrollViewer x:Name="HistScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
-                            <views:HistoryView x:Name="HistView" MinHeight="480"/>
-                        </ScrollViewer>
-                        <ScrollViewer x:Name="SetScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
-                            <views:SettingsView x:Name="SetView" MinHeight="540"/>
-                        </ScrollViewer>
-                        <ScrollViewer x:Name="AboutScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
-                            <views:AboutView x:Name="AboutViewCtl" MinHeight="480"/>
-                        </ScrollViewer>
-                    </Grid>
+            <!-- Content area. The pages use normal Grid layouts (no scaling transforms).
+                 The host is capped at 1040 x 740 and centered, so on a larger window the free space
+                 goes to the margins and no font, button or panel grows any more. Each page scrolls
+                 inside its own ScrollViewer when the window is too small for its minimum layout. -->
+            <Grid Grid.Row="2" Margin="16,8,16,8">
+                <Grid MaxWidth="1040" MaxHeight="740" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                    <ScrollViewer x:Name="DashScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <views:DashboardView x:Name="DashView" MinHeight="530"/>
+                    </ScrollViewer>
+                    <ScrollViewer x:Name="HistScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                        <views:HistoryView x:Name="HistView" MinHeight="480"/>
+                    </ScrollViewer>
+                    <ScrollViewer x:Name="SetScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                        <views:SettingsView x:Name="SetView" MinHeight="540"/>
+                    </ScrollViewer>
+                    <ScrollViewer x:Name="AboutScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                        <views:AboutView x:Name="AboutViewCtl" MinHeight="480"/>
+                    </ScrollViewer>
                 </Grid>
             </Grid>
         </Grid>
