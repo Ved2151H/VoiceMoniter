@@ -24,5 +24,5 @@ public static class MonitoringStatusTexts
     };
 
     public static string ModeLabel(bool useAuto, double marginDb) =>
-        useAuto ? $"Auto (+{marginDb:0} dB)" : "Manual";
+        useAuto ? $"Auto ({(marginDb >= 0 ? "+" : "")}{marginDb:0} dB)" : "Manual";
 }

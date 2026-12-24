@@ -204,7 +204,7 @@ public sealed class MainViewModel : ObservableObject
         get => _autoMarginDb;
         set
         {
-            double rounded = Math.Clamp(Math.Round(value), 5, 30);
+            double rounded = Math.Clamp(Math.Round(value), -25, 50);
             if (!Set(ref _autoMarginDb, rounded)) return;
             S.AutoMarginDb = rounded;
             OnPropertyChanged(nameof(MarginText));
@@ -415,7 +415,7 @@ public sealed class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------------ About / offline protection
 
-    public string VersionText { get; } = "SoundGuard " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
+    public string VersionText { get; } = "SoundGuard " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(2) ?? "3.12");
     public string DataFolderText => AppPaths.DataFolder;
 
     private string _offlineStatusText = "Offline protection not verified — status could not be read.";

@@ -89,7 +89,7 @@ public sealed class VolumeAnalyzer
         lock (_sync)
         {
             _useAuto = useAuto;
-            _marginDb = Math.Clamp(marginDb, 5, 30);
+            _marginDb = Math.Clamp(marginDb, -25, 50);
             _manualDb = Math.Clamp(manualDb, -90, -1);
             _sustainedSeconds = sustainedSeconds <= 0 ? 0.5 : sustainedSeconds;
         }

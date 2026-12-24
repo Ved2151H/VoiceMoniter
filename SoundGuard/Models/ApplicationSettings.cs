@@ -38,7 +38,7 @@ public sealed class ApplicationSettings
         InputGainDb = Clamp(InputGainDb, -20, 20, 0);
         // Manual limit: 10 to 99 dB on the display scale (dBFS + 100).
         ManualThresholdDbfs = Clamp(ManualThresholdDbfs, -90, -1, -18);
-        AutoMarginDb = Clamp(AutoMarginDb, 5, 30, 13);
+        AutoMarginDb = Clamp(AutoMarginDb, -25, 50, 13);
         SustainedSeconds = Nearest(SustainedSeconds, new[] { 0.5, 1.0, 2.0, 3.0 }, 0.5);
         // Alert duration: 1 to 5 seconds. Cooldown: 5 s, 10 s, 1 min, 2 min, 5 min.
         AlertDurationSeconds = Math.Clamp(AlertDurationSeconds, 1, 5);

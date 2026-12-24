@@ -155,7 +155,7 @@
                                     <TextBlock Grid.Column="1" Style="{StaticResource SliderValueStyle}" Text="{Binding MarginText}"/>
                                     <Slider Grid.Column="2" Style="{StaticResource DarkSliderStyle}" Width="240"
                                             HorizontalAlignment="Right"
-                                            Minimum="5" Maximum="30" SmallChange="1" LargeChange="5"
+                                            Minimum="-25" Maximum="50" SmallChange="1" LargeChange="5"
                                             Value="{Binding AutoMarginDb, Mode=TwoWay}" IsEnabled="{Binding IsAutoMarginEnabled}"
                                             AutomationProperties.Name="Margin above average in decibels"/>
                                 </Grid>

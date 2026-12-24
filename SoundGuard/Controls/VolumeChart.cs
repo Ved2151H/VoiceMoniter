@@ -6,9 +6,11 @@ using SoundGuard.Models;
 namespace SoundGuard.Controls;
 
 /// <summary>
-/// Lightweight custom-drawn volume chart. No third-party chart library.
-/// Draws grid, area, line, dashed threshold, x labels and a hover dot + tooltip.
-/// Internally the data is dBFS; the chart shows 0..100 dB (dBFS + 100), higher = louder.
+/// Lightweight custom-drawn chart. No third-party chart library.
+/// Draws an audio-style waveform (mirrored about the centre line), grid, dashed
+/// threshold, x labels and a hover dot + tooltip.
+/// Internally the data is dBFS; the chart shows 0..100 dB (dBFS + 100),
+/// and the waveform amplitude radiates out from the centre = silence.
 /// </summary>
 public sealed class VolumeChart : FrameworkElement
 {
@@ -24,13 +26,15 @@ public sealed class VolumeChart : FrameworkElement
     private static readonly Brush TextBrush = Freeze("#E9E9F2");
     private static readonly Brush AccentBrush = Freeze("#B9BEC9");
     private static readonly Brush GridBrush = Freeze("#10FFFFFF");
-    private static readonly Brush BarBrush = Freeze("#CCB9BEC9");
+    private static readonly Brush WaveFillBrush = Freeze("#66B9BEC9");
     private static readonly Brush ThresholdBrush = Freeze("#C9C9D8");
     private static readonly Brush TooltipBrush = Freeze("#121315");
     private static readonly Brush TooltipBorderBrush = Freeze("#26FFFFFF");
     private static readonly Typeface TextTypeface = new("Segoe UI");
 
     private static readonly Pen GridPen = FreezePen(new Pen(GridBrush, 1));
+    private static readonly Pen WavePen = MakePen(AccentBrush, 1.4);
+    private static readonly Pen CenterPen = FreezePen(new Pen(Freeze("#24FFFFFF"), 1));
     private static readonly Pen ThresholdPen = MakeDashedPen(ThresholdBrush, 1, 7, 6);
     private static readonly Pen DotPen = MakePen(Brushes.White, 2);
     private static readonly Pen TooltipBorderPen = FreezePen(new Pen(TooltipBorderBrush, 1));
@@ -101,12 +105,23 @@ public sealed class VolumeChart : FrameworkElement
         double plotWidth = Math.Max(1, width - LeftMargin - RightMargin);
         double plotHeight = Math.Max(1, height - TopMargin - BottomMargin);
 
-        // Y grid and labels: 100 dB (full scale) at the top down to 0 dB (floor).
-        for (int i = 0; i <= 5; i++)
+        // Waveform is mirrored around this line: centre = silence, edges = loudest.
+        double centerY = TopMargin + plotHeight / 2.0;
+        double halfHeight = plotHeight / 2.0;
+
+        double MapY(double db)
         {
-            double value = MaxDisplay - i * 20.0;
-            double y = TopMargin + i * plotHeight / 5.0;
+            double value = Math.Clamp(db + DisplayOffset, MinDisplay, MaxDisplay);
+            return centerY - value / (MaxDisplay - MinDisplay) * halfHeight;
+        }
+
+        // Uniform loudness grid, bottom to top: 0, 25, 50, 75, 100.
+        for (int i = 0; i <= 4; i++)
+        {
+            double value = i * 25.0;
+            double y = TopMargin + plotHeight * (1.0 - value / MaxDisplay);
             dc.DrawLine(GridPen, new Point(LeftMargin, y), new Point(LeftMargin + plotWidth, y));
+
             var label = new FormattedText(
                 value.ToString("0", CultureInfo.InvariantCulture),
                 CultureInfo.InvariantCulture,
@@ -117,6 +132,7 @@ public sealed class VolumeChart : FrameworkElement
                 dpi);
             dc.DrawText(label, new Point(LeftMargin - 8 - label.Width, y - label.Height / 2));
         }
+        dc.DrawLine(CenterPen, new Point(LeftMargin, centerY), new Point(LeftMargin + plotWidth, centerY));
 
         if (_points.Count == 0) return;
         (DateTime start, double totalSeconds) = GetRange();
@@ -124,34 +140,89 @@ public sealed class VolumeChart : FrameworkElement
         double MapX(DateTime t) =>
             LeftMargin + Math.Clamp((t - start).TotalSeconds / totalSeconds, 0.0, 1.0) * plotWidth;
 
-        double MapY(double db)
+        double AmplitudePixels(double db)
         {
             double value = Math.Clamp(db + DisplayOffset, MinDisplay, MaxDisplay);
-            return TopMargin + (MaxDisplay - value) / (MaxDisplay - MinDisplay) * plotHeight;
+            return value / (MaxDisplay - MinDisplay) * halfHeight;
         }
 
-        // Waveform: one vertical bar per sample, from the baseline up to its level.
+        // Audio waveform: a filled envelope mirrored above and below the centre line.
         if (_hasData)
         {
-            double baseline = TopMargin + plotHeight;
             int count = _points.Count;
-            double slot = plotWidth / Math.Max(1, count);
-            double barWidth = Math.Clamp(slot * 0.55, 1.0, 8.0);
-            for (int i = 0; i < count; i++)
+            int i = 0;
+            while (i < count)
             {
-                if (_points[i] is not { } p) continue;
-                double x = MapX(p.Time);
-                double y = MapY(p.Dbfs!.Value);
-                double barHeight = baseline - y;
-                if (barHeight < 1.0) barHeight = 1.0;
-                var bar = new Rect(x - barWidth / 2.0, baseline - barHeight, barWidth, barHeight);
-                dc.DrawRoundedRectangle(BarBrush, null, bar, Math.Min(barWidth / 2.0, 1.5), Math.Min(barWidth / 2.0, 1.5));
+                if (_points[i] == null)
+                {
+                    i++;
+                    continue;
+                }
+
+                int segStart = i;
+                int segEnd = i;
+                while (segEnd + 1 < count && _points[segEnd + 1] != null) segEnd++;
+
+                if (segStart == segEnd)
+                {
+                    ChartPoint p = _points[segStart]!.Value;
+                    double x = MapX(p.Time);
+                    double amp = AmplitudePixels(p.Dbfs!.Value);
+                    dc.DrawLine(WavePen, new Point(x, centerY - amp), new Point(x, centerY + amp));
+                    i = segEnd + 1;
+                    continue;
+                }
+
+                var fillGeometry = new StreamGeometry();
+                var lineGeometry = new StreamGeometry();
+                ChartPoint first = _points[segStart]!.Value;
+                double firstX = MapX(first.Time);
+
+                using (StreamGeometryContext fillCtx = fillGeometry.Open())
+                {
+                    fillCtx.BeginFigure(new Point(firstX, centerY - AmplitudePixels(first.Dbfs!.Value)), isFilled: true, isClosed: true);
+                    for (int k = segStart + 1; k <= segEnd; k++)
+                    {
+                        ChartPoint p = _points[k]!.Value;
+                        fillCtx.LineTo(new Point(MapX(p.Time), centerY - AmplitudePixels(p.Dbfs!.Value)), isStroked: false, isSmoothJoin: false);
+                    }
+                    for (int k = segEnd; k >= segStart; k--)
+                    {
+                        ChartPoint p = _points[k]!.Value;
+                        fillCtx.LineTo(new Point(MapX(p.Time), centerY + AmplitudePixels(p.Dbfs!.Value)), isStroked: false, isSmoothJoin: false);
+                    }
+                }
+
+                using (StreamGeometryContext lineCtx = lineGeometry.Open())
+                {
+                    lineCtx.BeginFigure(new Point(firstX, centerY - AmplitudePixels(first.Dbfs!.Value)), isFilled: false, isClosed: false);
+                    for (int k = segStart + 1; k <= segEnd; k++)
+                    {
+                        ChartPoint p = _points[k]!.Value;
+                        lineCtx.LineTo(new Point(MapX(p.Time), centerY - AmplitudePixels(p.Dbfs!.Value)), isStroked: true, isSmoothJoin: true);
+                    }
+                    lineCtx.BeginFigure(new Point(firstX, centerY + AmplitudePixels(first.Dbfs!.Value)), isFilled: false, isClosed: false);
+                    for (int k = segStart + 1; k <= segEnd; k++)
+                    {
+                        ChartPoint p = _points[k]!.Value;
+                        lineCtx.LineTo(new Point(MapX(p.Time), centerY + AmplitudePixels(p.Dbfs!.Value)), isStroked: true, isSmoothJoin: true);
+                    }
+                }
+
+                fillGeometry.Freeze();
+                lineGeometry.Freeze();
+                dc.DrawGeometry(WaveFillBrush, null, fillGeometry);
+                dc.DrawGeometry(null, WavePen, lineGeometry);
+
+                i = segEnd + 1;
             }
         }
 
-        // Threshold line (dashed).
+        // Threshold line (dashed), mirrored as a limit boundary for the waveform.
         double thresholdY = MapY(_thresholdDbfs);
+        double thresholdOffset = centerY - thresholdY;
         dc.DrawLine(ThresholdPen, new Point(LeftMargin, thresholdY), new Point(LeftMargin + plotWidth, thresholdY));
+        dc.DrawLine(ThresholdPen, new Point(LeftMargin, centerY + thresholdOffset), new Point(LeftMargin + plotWidth, centerY + thresholdOffset));
 
         // X labels (5 across the range). Short ranges show seconds too.
         string timeFormat = _rangeSeconds < 3600 ? "HH:mm:ss" : "HH:mm";

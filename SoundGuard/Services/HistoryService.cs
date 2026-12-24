@@ -249,8 +249,9 @@ public sealed class HistoryService : IDisposable
     }
 
     /// <summary>
-    /// Chart data by range in seconds: 1 min (1 s buckets), 5 min (5 s), 10 min (5 s),
-    /// 1h (5 s), 6h (1 min) or 24h (5 min).
+    /// Chart data by range in seconds, each range with its own resolution:
+    /// 1m (1 s buckets, 60 pts), 5m (5 s, 60), 10m (10 s, 60),
+    /// 1h (1 min, 60), 6h (5 min, 72) or 24h (30 min, 48).
     /// Null entries mark periods with no monitoring. Called on the UI thread.
     /// </summary>
     public IReadOnlyList<ChartPoint?> GetChartPoints(int rangeSeconds, DateTime nowLocal)
@@ -268,20 +269,24 @@ public sealed class HistoryService : IDisposable
                 count = 60;
                 break;
             case 600:
-                bucketSeconds = 5;
-                count = 120;
+                bucketSeconds = 10;
+                count = 60;
+                break;
+            case 3600:
+                bucketSeconds = 60;
+                count = 60;
                 break;
             case 21600:
-                bucketSeconds = 60;
-                count = 360;
+                bucketSeconds = 300;
+                count = 72;
                 break;
             case 86400:
-                bucketSeconds = 300;
-                count = 288;
+                bucketSeconds = 1800;
+                count = 48;
                 break;
             default:
-                bucketSeconds = 5;
-                count = 720;
+                bucketSeconds = 60;
+                count = 60;
                 break;
         }
 

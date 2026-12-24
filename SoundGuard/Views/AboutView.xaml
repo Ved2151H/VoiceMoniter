@@ -3,47 +3,149 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FontFamily="{StaticResource AppFont}"
              Foreground="{StaticResource TextBrush}">
-    <Grid MinHeight="480">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="1*" MinHeight="110"/>
-            <RowDefinition Height="1.35*" MinHeight="150"/>
-            <RowDefinition Height="0.7*" MinHeight="80"/>
-        </Grid.RowDefinitions>
+    <UserControl.Resources>
+        <Style x:Key="AboutCardTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+        <Style x:Key="AboutTextStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MuteBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="20"/>
+        </Style>
+        <Style x:Key="AboutItemStyle" TargetType="TextBlock" BasedOn="{StaticResource AboutTextStyle}">
+            <Setter Property="Margin" Value="0,5,0,0"/>
+        </Style>
+        <Style x:Key="AboutStepTitleStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource AccentSoftBrush}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,8,0,0"/>
+        </Style>
+        <Style x:Key="AboutStepBodyStyle" TargetType="TextBlock" BasedOn="{StaticResource AboutTextStyle}">
+            <Setter Property="Margin" Value="16,2,0,0"/>
+        </Style>
+    </UserControl.Resources>
 
-        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="About SoundGuard" Margin="0,0,0,6"/>
+    <StackPanel MinHeight="480">
+        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="About SoundGuard" Margin="0,0,0,2"/>
+        <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,0,0,8"
+                   Text="A local, offline microphone loudness monitor for Windows."/>
 
-        <Border Grid.Row="1" Style="{StaticResource PanelStyle}" Padding="16,10">
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Audio is analyzed locally. Actual calibrated room decibels are not displayed."
-                           Foreground="{StaticResource MuteBrush}" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding VersionText}" Foreground="{StaticResource MuteBrush}" Margin="0,6,0,0"/>
-                <TextBlock Text="No audio is recorded. No data leaves this computer."
-                           Foreground="{StaticResource MuteBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding DataFolderText, StringFormat=Data folder: {0}}"
-                           Foreground="{StaticResource MuteBrush}" Margin="0,4,0,0" FontSize="12.5" TextWrapping="Wrap"/>
+        <!-- What it is -->
+        <Border Style="{StaticResource PanelStyle}" Padding="18,14">
+            <StackPanel>
+                <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="What SoundGuard does"/>
+                <TextBlock Style="{StaticResource AboutTextStyle}"
+                           Text="SoundGuard listens to your microphone and measures how loud the room or voice is in real time. When the sound stays louder than your chosen limit, it shows an on-screen alert and plays a beep so you can lower your voice. It also keeps a rolling history so you can review loudness over the last minute, hour or full day."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Live meter: current volume, recent peak, 15-second rolling average and 1-hour average."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Loudness limit: a manual limit you set yourself, or an automatic limit calculated from your 1-hour average plus a margin."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Alerts: a visual notification plus a selectable alert sound, with adjustable alert duration and cooldown between alerts."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Waveform chart: an audio-style waveform with independent data and resolution for 1m, 5m, 10m, 1h, 6h and 24h ranges."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Daily and hourly statistics: loudest/quietest level today, time spent above the limit, alert count, and an hourly history table."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Fully offline: no account, no cloud, no network connection and no audio recording."/>
             </StackPanel>
         </Border>
 
-        <Border Grid.Row="2" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="16,10">
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Offline protection" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,6"/>
+        <!-- How it works -->
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+            <StackPanel>
+                <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="How it works"/>
+                <TextBlock Style="{StaticResource AboutTextStyle}"
+                           Text="The app runs a simple real-time audio pipeline entirely on your PC:"/>
+
+                <TextBlock Style="{StaticResource AboutStepTitleStyle}" Text="1. Microphone capture"/>
+                <TextBlock Style="{StaticResource AboutStepBodyStyle}"
+                           Text="SoundGuard opens the selected microphone through the Windows WASAPI shared-mode audio API. Audio is captured continuously in small chunks on a background thread; the default microphone is used unless you pick a different device in Settings."/>
+
+                <TextBlock Style="{StaticResource AboutStepTitleStyle}" Text="2. Loudness analysis"/>
+                <TextBlock Style="{StaticResource AboutStepBodyStyle}"
+                           Text="Each chunk is converted to a mono signal and its RMS power and peak level are calculated in dBFS. Your input sensitivity/gain setting is applied before measuring. The dBFS value is then shown on a non-negative 0–100 dB display scale (display value = dBFS + 100), where higher means louder."/>
+
+                <TextBlock Style="{StaticResource AboutStepTitleStyle}" Text="3. Live smoothing and bucketing"/>
+                <TextBlock Style="{StaticResource AboutStepBodyStyle}"
+                           Text="The live meter uses a short smoothing filter so it moves smoothly instead of jumping on every sample. The rolling average follows the last 15 seconds, while the 1-hour average is the energy average of the last 3600 one-second buckets. Finished seconds are rolled up into one-minute buckets for longer history."/>
+
+                <TextBlock Style="{StaticResource AboutStepTitleStyle}" Text="4. Limit comparison"/>
+                <TextBlock Style="{StaticResource AboutStepBodyStyle}"
+                           Text="In Manual mode the threshold is the dBFS limit you set (display 10–99 dB). With “Set limit from my average” enabled, the threshold is your live 1-hour average plus the margin you choose (−25 to +50 dB), clamped to a safe automatic range of −60 to −3 dBFS. The current threshold is drawn on the waveform as a dashed line."/>
+
+                <TextBlock Style="{StaticResource AboutStepTitleStyle}" Text="5. Alert decision"/>
+                <TextBlock Style="{StaticResource AboutStepBodyStyle}"
+                           Text="The level must stay above the threshold continuously for the chosen time (0.5, 1, 2 or 3 seconds) before an alert fires, so short spikes do not trigger it. After an alert, the cooldown you selected (5 seconds to 5 minutes) prevents repeated alerts too quickly. When triggered, the alert is shown on screen and the selected beep sound is played at your chosen volume."/>
+
+                <TextBlock Style="{StaticResource AboutStepTitleStyle}" Text="6. History and storage"/>
+                <TextBlock Style="{StaticResource AboutStepBodyStyle}"
+                           Text="One-second samples are kept in memory for the chart, rolled into one-minute buckets for 6h/24h data, and saved to a local SQLite database every minute. Hourly summaries store the average, loudest, quietest and alert count. This lets the chart and history survive app restarts."/>
+
+                <TextBlock Style="{StaticResource AboutStepTitleStyle}" Text="7. Display and background behaviour"/>
+                <TextBlock Style="{StaticResource AboutStepBodyStyle}"
+                           Text="The window redraws at most once per second and doesn’t refresh while hidden. Closing or minimizing can keep SoundGuard running in the notification area tray (if enabled in Settings), so monitoring and alerts continue in the background."/>
+            </StackPanel>
+        </Border>
+
+        <!-- Chart ranges -->
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+            <StackPanel>
+                <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="How the waveform chart works"/>
+                <TextBlock Style="{StaticResource AboutTextStyle}"
+                           Text="Each range is its own graph, not just a zoom of another one. Data is aggregated to a different bucket size for each range so every view shows a resolution that suits its time span:"/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• 1m — 1-second buckets (60 points): fine detail of the last minute."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• 5m — 5-second buckets (60 points): recent short-term trend."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• 10m — 10-second buckets (60 points): medium recent trend."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• 1h — 1-minute buckets (60 points): the last hour at a glance."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• 6h — 5-minute buckets (72 points): the last six hours."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• 24h — 30-minute buckets (48 points): a full day using saved minute data."/>
+                <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,8,0,0"
+                           Text="The waveform is mirrored around the centre line (silence) and grows outward as the sound gets louder. Gaps in the waveform mean monitoring was paused or no data was recorded for that time. Hover over the graph to see the time and level of a point. The vertical scale is 0 to 100 dB in equal 25 dB steps, and the dashed line marks the current loudness limit."/>
+            </StackPanel>
+        </Border>
+
+        <!-- Privacy and data -->
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+            <StackPanel>
+                <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="Privacy, data and storage"/>
+                <TextBlock Style="{StaticResource AboutTextStyle}"
+                           Text="SoundGuard does not record audio, does not save any sound files and does not transmit anything over the internet. Only numerical loudness results and settings are stored locally."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• No audio is recorded. No data leaves this computer. There is no network code in the application."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Settings are saved in settings.json in the data folder."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Loudness history, hourly summaries and alerts are saved in the local SQLite database soundguard.db."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• The data folder is created per Windows user under LocalAppData. On another PC it automatically points to that PC’s user folder, so no hardcoded path is used."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Actual calibrated room decibels are not displayed; readings are relative microphone levels on a 0–100 dB scale."/>
+                <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,8,0,0"
+                           Text="{Binding DataFolderText, StringFormat=Current data folder: {0}}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Offline protection -->
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+            <StackPanel>
+                <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="Offline protection"/>
                 <TextBlock Text="{Binding OfflineStatusText}" Foreground="{Binding OfflineStatusBrush}"
                            TextWrapping="Wrap" FontSize="14"/>
-                <TextBlock Text="SoundGuard contains no network code and never accesses the internet. The firewall rule blocks any future outbound connection from this program."
-                           Foreground="{StaticResource MuteBrush}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,6,0,0"
+                           Text="Offline protection adds a Windows firewall rule that blocks any outbound network connection from this copy of SoundGuard, even though the app itself contains no network code. The rule is tied to the location of the executable, so the status is checked for the current copy."/>
                 <Button Style="{StaticResource BaseButtonStyle}" HorizontalAlignment="Left" Margin="0,10,0,0"
                         Content="{Binding OfflineActionText}" IsEnabled="{Binding OfflineActionEnabled}"
                         Click="OfflineAction_Click"/>
             </StackPanel>
         </Border>
 
-        <Border Grid.Row="3" Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="16,10">
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Libraries" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,4"/>
-                <TextBlock Text="NAudio.Wasapi (MIT) · H.NotifyIcon.Wpf (MIT) · Microsoft.Data.Sqlite (MIT)"
-                           Foreground="{StaticResource MuteBrush}" TextWrapping="Wrap"/>
+        <!-- Developer and libraries -->
+        <Border Style="{StaticResource PanelStyle}" Margin="0,10,0,0" Padding="18,14">
+            <StackPanel>
+                <TextBlock Style="{StaticResource AboutCardTitleStyle}" Text="Developer and version"/>
+                <TextBlock Text="{Binding VersionText}" Foreground="{StaticResource TextBrush}" FontWeight="SemiBold"/>
+                <TextBlock Text="Developed by Ved Dhanokar" Foreground="{StaticResource TextBrush}" Margin="0,4,0,0"/>
+                <TextBlock Style="{StaticResource AboutTextStyle}" Margin="0,12,0,0" Text="Built with:"/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• NAudio.Wasapi (MIT) — Windows microphone capture and audio processing."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• Microsoft.Data.Sqlite (MIT) — local SQLite history database."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• H.NotifyIcon.Wpf (MIT) — system tray icon and menu."/>
+                <TextBlock Style="{StaticResource AboutItemStyle}" Text="• WPF (.NET) — desktop user interface and custom-drawn waveform chart."/>
             </StackPanel>
         </Border>
-    </Grid>
+    </StackPanel>
 </UserControl>
