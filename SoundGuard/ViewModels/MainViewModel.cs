@@ -386,14 +386,40 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (_updatingDevices || value == null || ReferenceEquals(_selectedDevice, value)) return;
+
+            string oldId = S.Microphone.DeviceId;
+            string oldName = S.Microphone.DeviceName;
+
+            // Keep the settings we just had under the old microphone, then switch to the
+            // new microphone's own profile (gain and specific dB limit).
+            S.SaveCurrentProfile(oldId, oldName);
             _selectedDevice = value;
             OnPropertyChanged();
-            S.Microphone.DeviceId = value.Id;
-            S.Microphone.DeviceName = value.ActualName;
+            S.LoadProfileForDevice(value.Id, value.ActualName);
+            LoadSettingsIntoFields();
+            NotifyProfileChanged();
             OnPropertyChanged(nameof(BluetoothHintVisibility));
-            _monitoring.ChangeDevice();
-            SaveSoon();
+
+            // Swap the live/daily records, chart and alert cooldown to the new microphone.
+            _monitoring.SwitchDevice(value.Id);
+            _settingsService.Save();
+            RefreshHistoryAsync();
         }
+    }
+
+    private void NotifyProfileChanged()
+    {
+        OnPropertyChanged(nameof(InputGainDb));
+        OnPropertyChanged(nameof(InputGainText));
+        OnPropertyChanged(nameof(UseAutoThreshold));
+        OnPropertyChanged(nameof(IsManualThresholdEnabled));
+        OnPropertyChanged(nameof(IsAutoMarginEnabled));
+        OnPropertyChanged(nameof(AutoMarginDb));
+        OnPropertyChanged(nameof(MarginText));
+        OnPropertyChanged(nameof(ManualThresholdDbfs));
+        OnPropertyChanged(nameof(ManualLimitText));
+        OnPropertyChanged(nameof(ManualLimitDisplay));
+        OnPropertyChanged(nameof(SustainedIndex));
     }
 
     public Visibility BluetoothHintVisibility

@@ -320,16 +320,58 @@ public sealed class VolumeAnalyzer
         {
             DateOnly today = DateOnly.FromDateTime(nowLocal);
             _day = today;
-            if (!string.Equals(seed.Day, today.ToString("yyyy-MM-dd"), StringComparison.Ordinal)) return;
-            if (seed.MonitoredSeconds <= 0) return;
-
-            _todaySeconds = seed.MonitoredSeconds;
-            _todayPowerDt = Math.Max(0, seed.AvgPower) * seed.MonitoredSeconds;
-            _aboveToday = Math.Max(0, seed.AboveLimitSeconds);
-            _alertCountToday = Math.Max(0, seed.AlertCount);
-            _loudestToday = seed.MaxDbfs > DbfsFloor ? seed.MaxDbfs : null;
-            _quietestToday = seed.MinDbfs > DbfsFloor && seed.MinDbfs <= 0 ? seed.MinDbfs : null;
+            ApplySeedLocked(seed, today);
         }
+    }
+
+    /// <summary>
+    /// Start fresh for another microphone: clears live EMAs, the 1h chart window, today's counters
+    /// and session time, then restores that microphone's saved row for today (if any).
+    /// </summary>
+    public void ResetForDevice(TodaySeed? seed, DateTime nowLocal)
+    {
+        lock (_sync)
+        {
+            DateOnly today = DateOnly.FromDateTime(nowLocal);
+            _day = today;
+            _emaInit = false;
+            _hasReading = false;
+            _livePower = 0;
+            _rollingPower = 0;
+            _detectionPower = 0;
+            _displayPeakDbfs = DbfsFloor;
+            _aboveRunSeconds = 0;
+            _loudRunSeconds = 0;
+            _bucketStart = default;
+            _bucketPowerDt = 0;
+            _bucketSeconds = 0;
+            _bucketMaxDbfs = DbfsFloor;
+            _bucketMinDbfs = 0;
+            _secondsWindow.Clear();
+            _completedSeconds.Clear();
+            _aboveToday = 0;
+            _todayPowerDt = 0;
+            _todaySeconds = 0;
+            _alertCountToday = 0;
+            _loudestToday = null;
+            _quietestToday = null;
+            _sessionSeconds = 0;
+            _pendingAlert = null;
+            if (seed != null) ApplySeedLocked(seed, today);
+        }
+    }
+
+    private void ApplySeedLocked(TodaySeed seed, DateOnly today)
+    {
+        if (!string.Equals(seed.Day, today.ToString("yyyy-MM-dd"), StringComparison.Ordinal)) return;
+        if (seed.MonitoredSeconds <= 0) return;
+
+        _todaySeconds = seed.MonitoredSeconds;
+        _todayPowerDt = Math.Max(0, seed.AvgPower) * seed.MonitoredSeconds;
+        _aboveToday = Math.Max(0, seed.AboveLimitSeconds);
+        _alertCountToday = Math.Max(0, seed.AlertCount);
+        _loudestToday = seed.MaxDbfs > DbfsFloor ? seed.MaxDbfs : null;
+        _quietestToday = seed.MinDbfs > DbfsFloor && seed.MinDbfs <= 0 ? seed.MinDbfs : null;
     }
 
     private void ResetTodayLocked(DateOnly newDay)

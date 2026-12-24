@@ -35,6 +35,7 @@ public sealed class MonitoringService
     private DateTime _nextRetryUtc = DateTime.MinValue;
     private int _retryAttempt;
     private DateTime _lastFlushUtc = DateTime.UtcNow;
+    private string _deviceKey = ApplicationSettings.DefaultDeviceKey;
     private bool _shutdown;
 
     private ApplicationSettings Settings => _settingsService.Settings;
@@ -74,6 +75,7 @@ public sealed class MonitoringService
 
     public void Initialize()
     {
+        _deviceKey = ApplicationSettings.DeviceKey(Settings.Microphone.DeviceId);
         _capture.SetGainDb(Settings.InputGainDb);
         ApplyAnalyzerSettings();
 
@@ -180,24 +182,69 @@ public sealed class MonitoringService
         else StartMonitoring();
     }
 
-    /// <summary>Call after the selected microphone changes in settings.</summary>
-    public void ChangeDevice()
+    /// <summary>
+    /// Call after the selected microphone changes in settings. The old input's history is flushed
+    /// and its counters are swapped for the new input's stored records, then capture restarts.
+    /// </summary>
+    public void SwitchDevice(string newDeviceId)
     {
         if (_shutdown) return;
+
+        string newKey = ApplicationSettings.DeviceKey(newDeviceId);
+        bool keyChanged = !string.Equals(_deviceKey, newKey, StringComparison.Ordinal);
+        DateTime nowLocal = DateTime.Now;
+
+        if (keyChanged)
+        {
+            // Finalized seconds still waiting in the old analyzer belong to the old microphone.
+            List<SecondBucket> seconds = _analyzer.DrainNewSeconds();
+            if (seconds.Count > 0) _history.AddSeconds(seconds);
+
+            FlushHistory(wait: true);
+            _deviceKey = newKey;
+            _history.SwitchDevice(_deviceKey, nowLocal);
+            _analyzer.ResetForDevice(BuildTodaySeed(_history.GetTodayRow()), nowLocal);
+            _alerts.ResetLastAlert(_history.GetLastAlertTime());
+            _deviceName = Settings.Microphone.DeviceName;
+            _formatText = "";
+        }
+
+        _capture.SetGainDb(Settings.InputGainDb);
+        ApplyAnalyzerSettings();
+
         _retryAttempt = 0;
         _nextRetryUtc = DateTime.MinValue;
         _errorMessage = null;
+
         if (!_userWantsMonitoring)
         {
             UpdateSnapshot();
+            StateChanged?.Invoke();
             Tick?.Invoke();
             return;
         }
+
         try { _capture.Stop(); } catch { }
         _analyzer.SuspendLive();
         _status = MonitoringStatus.Starting;
         TryOpenCapture();
         StateChanged?.Invoke();
+        Tick?.Invoke();
+    }
+
+    private static TodaySeed? BuildTodaySeed(DailySummary? today)
+    {
+        if (today == null || today.MonitoredSeconds <= 0) return null;
+        return new TodaySeed
+        {
+            Day = today.Day,
+            MonitoredSeconds = today.MonitoredSeconds,
+            AboveLimitSeconds = today.AboveLimitSeconds,
+            AvgPower = today.AvgPower,
+            MaxDbfs = today.MaxDbfs,
+            MinDbfs = today.MinDbfs,
+            AlertCount = today.AlertCount,
+        };
     }
 
     public void RefreshDevices()
@@ -371,7 +418,7 @@ public sealed class MonitoringService
         _alerts.UpdateLoudSeconds(Snapshot.LoudRunSeconds);
     }
 
-    private void FlushHistory()
+    private void FlushHistory(bool wait = false)
     {
         UpdateSnapshot();
         MonitoringSnapshot s = Snapshot;
@@ -391,7 +438,8 @@ public sealed class MonitoringService
                 UpdatedUtc = DateTime.UtcNow.ToString("O"),
             };
         }
-        _history.FlushAsync(daily);
+        if (wait) _history.FlushAndWait(daily, 3000);
+        else _history.FlushAsync(daily);
     }
 
     private void OnChunkReady(AudioChunk chunk)

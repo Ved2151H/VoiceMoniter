@@ -47,6 +47,13 @@ public sealed class AlertService : IDisposable
         if (_lastShownLocal == null || localTime > _lastShownLocal) _lastShownLocal = localTime;
     }
 
+    /// <summary>Switch the alert cooldown history to another microphone's last alert time.</summary>
+    public void ResetLastAlert(DateTime? localTime)
+    {
+        _lastShownLocal = localTime;
+        _loudSeconds = 0;
+    }
+
     /// <summary>
     /// Raises an alert if notifications are on and the cooldown has passed.
     /// Returns true when the alert was shown (and must be counted).

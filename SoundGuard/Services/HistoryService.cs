@@ -35,20 +35,58 @@ public sealed class HistoryService : IDisposable
     private DateTime _minuteStartLocal;
     private double _minutePowerDt;
     private double _minuteSeconds;
+    private string _deviceKey = ApplicationSettings.DefaultDeviceKey;
     private Task _lastFlush = Task.CompletedTask;
     private bool _disposed;
+
+    /// <summary>Microphone whose history is currently loaded in memory and shown in the UI.</summary>
+    public string DeviceKey => _deviceKey;
 
     public HistoryService(DatabaseService db)
     {
         _db = db;
     }
 
-    /// <summary>Prefill the 24h chart data from SQLite so the chart survives restarts.</summary>
-    public void Initialize(DateTime nowLocal)
+    /// <summary>Prefill the 24h chart data from SQLite for one microphone so history survives restarts.</summary>
+    public void Initialize(string deviceKey, DateTime nowLocal)
+    {
+        _deviceKey = DatabaseService.NormalizeKey(deviceKey);
+        ResetBuffers();
+        LoadBuffers(nowLocal);
+    }
+
+    /// <summary>
+    /// Swap the in-memory history to another microphone. Call only after the old microphone's
+    /// pending batch has been flushed so records never mix between inputs.
+    /// </summary>
+    public void SwitchDevice(string deviceKey, DateTime nowLocal)
+    {
+        _deviceKey = DatabaseService.NormalizeKey(deviceKey);
+        lock (_queueSync)
+        {
+            _pendingMinutes.Clear();
+            _pendingAlerts.Clear();
+            _dirtyHours.Clear();
+        }
+        ResetBuffers();
+        LoadBuffers(nowLocal);
+    }
+
+    private void ResetBuffers()
+    {
+        _seconds.Clear();
+        _minutes.Clear();
+        _hours.Clear();
+        _minuteStartLocal = default;
+        _minutePowerDt = 0;
+        _minuteSeconds = 0;
+    }
+
+    private void LoadBuffers(DateTime nowLocal)
     {
         try
         {
-            foreach (MinuteBucket m in _db.LoadMinuteBuckets(nowLocal.AddHours(-25)))
+            foreach (MinuteBucket m in _db.LoadMinuteBuckets(_deviceKey, nowLocal.AddHours(-25)))
             {
                 _minutes.Add(m);
             }
@@ -57,10 +95,10 @@ public sealed class HistoryService : IDisposable
 
         try
         {
-            // Seed the current hour so averages, max/min and alert count continue after a restart.
+            // Seed the current hour so averages, max/min and alert count continue after a restart or mic switch.
             DateTime hourStart = FloorHour(nowLocal);
             string key = HourKey(hourStart);
-            HourlySummary? current = _db.LoadHourlySummaries(hourStart).FirstOrDefault(h => h.Hour == key);
+            HourlySummary? current = _db.LoadHourlySummaries(_deviceKey, hourStart).FirstOrDefault(h => h.Hour == key);
             if (current != null)
             {
                 _hours[hourStart] = new HourEntry
@@ -78,11 +116,11 @@ public sealed class HistoryService : IDisposable
     }
 
     public DailySummary? GetTodayRow() =>
-        _db.LoadDay(DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd"));
+        _db.LoadDay(_deviceKey, DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd"));
 
     public DateTime? GetLastAlertTime()
     {
-        List<AlertRecord> recent = _db.LoadRecentAlerts(1);
+        List<AlertRecord> recent = _db.LoadRecentAlerts(_deviceKey, 1);
         return recent.Count > 0 ? recent[0].TimestampLocal : null;
     }
 
@@ -96,7 +134,7 @@ public sealed class HistoryService : IDisposable
 
         try
         {
-            foreach (HourlySummary row in _db.LoadHourlySummaries(since))
+            foreach (HourlySummary row in _db.LoadHourlySummaries(_deviceKey, since))
             {
                 if (TryParseHour(row.Hour, out DateTime start)) map[start] = row;
             }
@@ -376,16 +414,17 @@ public sealed class HistoryService : IDisposable
         if (dailyCopy == null && minutes.Count == 0 && alerts.Count == 0 && hours.Count == 0) return;
 
         DateTime utcNow = DateTime.UtcNow;
-        _lastFlush = FlushCoreAsync(dailyCopy, minutes, alerts, hours, utcNow);
+        string deviceKey = _deviceKey;
+        _lastFlush = FlushCoreAsync(deviceKey, dailyCopy, minutes, alerts, hours, utcNow);
     }
 
-    private async Task FlushCoreAsync(DailySummary? daily, List<MinuteBucket> minutes, List<AlertRecord> alerts,
+    private async Task FlushCoreAsync(string deviceKey, DailySummary? daily, List<MinuteBucket> minutes, List<AlertRecord> alerts,
         List<HourlySummary> hours, DateTime utcNow)
     {
         await _flushGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await Task.Run(() => _db.FlushBatch(daily, minutes, alerts, hours, utcNow)).ConfigureAwait(false);
+            await Task.Run(() => _db.FlushBatch(deviceKey, daily, minutes, alerts, hours, utcNow)).ConfigureAwait(false);
         }
         catch { }
         finally

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Threading;
 using SoundGuard.Audio;
 using SoundGuard.Data;
+using SoundGuard.Models;
 using SoundGuard.Services;
 using SoundGuard.ViewModels;
 
@@ -76,10 +77,11 @@ public partial class App : Application, IAppShell
             // The startup entry is cosmetic; never block app start.
         }
 
+        string activeDeviceKey = ApplicationSettings.DeviceKey(_settingsService.Settings.Microphone.DeviceId);
         _database = new DatabaseService(AppPaths.DataFolder);
-        _database.Initialize();
+        _database.Initialize(activeDeviceKey);
         _history = new HistoryService(_database);
-        _history.Initialize(DateTime.Now);
+        _history.Initialize(activeDeviceKey, DateTime.Now);
 
         _deviceManager = new AudioDeviceManager();
         _capture = new AudioCaptureService();
