@@ -6,7 +6,8 @@ public readonly record struct AudioChunk(
     float Peak,          // max |sample| of the mono mix, gain applied
     int Frames,
     int SampleRate,
-    DateTime LocalTime);
+    DateTime LocalTime,
+    bool IsVoice = true); // true when the voice recognizer heard human speech in this chunk
 
 /// <summary>One finalized one-second bucket. Held in memory and rolled up to minutes and hours.
 /// Power is the mean square for the second; MaxDbfs / MinDbfs are the loudest and quietest live levels in it.</summary>

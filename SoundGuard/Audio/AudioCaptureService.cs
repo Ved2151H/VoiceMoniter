@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -12,6 +13,7 @@ namespace SoundGuard.Audio;
 public sealed class AudioCaptureService : IDisposable
 {
     private readonly object _sync = new();
+    private readonly VoiceActivityDetector _voiceDetector = new();
     private WasapiCapture? _capture;
     private WaveFormat? _format;
     private volatile float _gain = 1f;
@@ -44,6 +46,7 @@ public sealed class AudioCaptureService : IDisposable
     {
         if (_disposed) throw new ObjectDisposedException(nameof(AudioCaptureService));
         Stop();
+        _voiceDetector.Reset();
 
         // NAudio 3.x: WasapiCapture is in NAudio.CoreAudioApi.
         // ShareMode.Shared is always set. Exclusive mode is never requested.
@@ -155,48 +158,72 @@ public sealed class AudioCaptureService : IDisposable
         double sumSquares = 0;
         float peak = 0;
         int offset = 0;
-        for (int f = 0; f < frames; f++)
+        float[] raw = ArrayPool<float>.Shared.Rent(frames);
+        AudioChunk chunk;
+        try
         {
-            float mono = 0f;
-            for (int c = 0; c < channels; c++)
+            for (int f = 0; f < frames; f++)
             {
-                float s;
-                if (isFloat)
+                float mono = 0f;
+                for (int c = 0; c < channels; c++)
                 {
-                    s = MemoryMarshal.Read<float>(buffer.Slice(offset, 4));
+                    float s;
+                    if (isFloat)
+                    {
+                        s = MemoryMarshal.Read<float>(buffer.Slice(offset, 4));
+                    }
+                    else if (bits == 16)
+                    {
+                        s = MemoryMarshal.Read<short>(buffer.Slice(offset, 2)) / 32768f;
+                    }
+                    else if (bits == 24)
+                    {
+                        int v = buffer[offset] | (buffer[offset + 1] << 8) | ((sbyte)buffer[offset + 2] << 16);
+                        s = v / 8388608f;
+                    }
+                    else
+                    {
+                        s = MemoryMarshal.Read<int>(buffer.Slice(offset, 4)) / 2147483648f;
+                    }
+                    offset += bytesPerSample;
+                    mono += s;
                 }
-                else if (bits == 16)
-                {
-                    s = MemoryMarshal.Read<short>(buffer.Slice(offset, 2)) / 32768f;
-                }
-                else if (bits == 24)
-                {
-                    int v = buffer[offset] | (buffer[offset + 1] << 8) | ((sbyte)buffer[offset + 2] << 16);
-                    s = v / 8388608f;
-                }
-                else
-                {
-                    s = MemoryMarshal.Read<int>(buffer.Slice(offset, 4)) / 2147483648f;
-                }
-                offset += bytesPerSample;
-                mono += s;
-            }
-            mono = mono / channels * gain;
-            if (float.IsNaN(mono) || float.IsInfinity(mono)) mono = 0f;
-            if (mono > 1f) mono = 1f;
-            else if (mono < -1f) mono = -1f;
+                mono /= channels;
+                if (float.IsNaN(mono) || float.IsInfinity(mono)) mono = 0f;
+                raw[f] = mono;
 
-            float abs = Math.Abs(mono);
-            if (abs > peak) peak = abs;
-            sumSquares += mono * (double)mono;
+                float output = mono * gain;
+                if (output > 1f) output = 1f;
+                else if (output < -1f) output = -1f;
+
+                float abs = Math.Abs(output);
+                if (abs > peak) peak = abs;
+                sumSquares += output * (double)output;
+            }
+
+            // The voice recognizer listens to the raw microphone mix (before gain) so sensitivity
+            // changes never hide or invent speech. Non-speech sounds are dropped further down.
+            bool isVoice = _voiceDetector.Process(raw.AsSpan(0, frames), format.SampleRate);
+
+            // A chunk that finished after stop/switch must not leak into the next stream.
+            lock (_sync)
+            {
+                if (!ReferenceEquals(sender, _capture)) return;
+            }
+
+            chunk = new AudioChunk(
+                Power: sumSquares / frames,
+                Peak: peak,
+                Frames: frames,
+                SampleRate: format.SampleRate,
+                LocalTime: DateTime.Now,
+                IsVoice: isVoice);
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(raw);
         }
 
-        var chunk = new AudioChunk(
-            Power: sumSquares / frames,
-            Peak: peak,
-            Frames: frames,
-            SampleRate: format.SampleRate,
-            LocalTime: DateTime.Now);
         ChunkReady?.Invoke(chunk);
     }
 
@@ -205,5 +232,6 @@ public sealed class AudioCaptureService : IDisposable
         if (_disposed) return;
         _disposed = true;
         Stop();
+        _voiceDetector.Dispose();
     }
 }

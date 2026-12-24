@@ -106,6 +106,16 @@ public sealed class VolumeAnalyzer
         double power = Math.Max(0.0, chunk.Power);
         if (double.IsNaN(power) || double.IsInfinity(power)) power = 0;
         float peak = float.IsNaN(chunk.Peak) || float.IsInfinity(chunk.Peak) ? 0 : Math.Abs(chunk.Peak);
+
+        // Voice only: the voice recognizer has rejected non-speech chunks (fan or wind noise,
+        // notifications, clicks and other background sounds), so treat them exactly like
+        // silence. They never raise the live level, averages, history, today's counters,
+        // the auto limit, or trigger alerts.
+        if (!chunk.IsVoice)
+        {
+            power = 0.0;
+            peak = 0f;
+        }
         double peakDbfs = PowerToDbfs(peak * (double)peak);
 
         DateTime nowLocal = chunk.LocalTime;

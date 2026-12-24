@@ -24,6 +24,7 @@
   <ItemGroup>
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.3.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
   </ItemGroup>
 
@@ -32,6 +33,9 @@
     <Resource Include="Assets\Icons\soundguard.png" />
     <Resource Include="Assets\Icons\soundguard-light.ico" />
     <Resource Include="Assets\Icons\soundguard-light.png" />
+    <!-- Bundled offline voice activity model (Silero VAD v5, 16 kHz). No runtime downloads. -->
+    <EmbeddedResource Include="Assets\Models\silero_vad.onnx" LogicalName="SoundGuard.Assets.Models.silero_vad.onnx" />
+    <Content Include="Assets\Models\SILERO_VAD_LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
